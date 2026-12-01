@@ -6,6 +6,7 @@ from app.models.labor import MillCharge, SalaryPayment, Worker, WorkerAdvance, W
 from app.models.health import BreedingRecord, CalvingEvent, HealthRecord, Pregnancy, PregnancyReport, Sire
 from app.models.sales import Customer, MilkProduction, MilkProductionBatch, SalePayment, SalesInvoice, SalesInvoiceLine
 from app.models.safe_data_operations import SafeDataOperationEvent
+from app.models.simple_cow import SimpleCow
 
 __all__ = [
     "Base",
@@ -39,4 +40,5 @@ __all__ = [
     "SalesInvoiceLine",
     "SalePayment",
     "SafeDataOperationEvent",
+    "SimpleCow",
 ]

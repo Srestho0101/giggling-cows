@@ -34,6 +34,7 @@ type SearchCow = {
 const navigation = [
   { href: "/today", en: "Today", bn: "আজ", icon: "today" },
   { href: "/herd", en: "Herd", bn: "পাল", icon: "herd" },
+  { href: "/simple-cows", en: "Simple Cows", bn: "সহজ গরু তালিকা", icon: "simple-cows" },
   { href: "/purchases", en: "Purchases", bn: "ক্রয়", icon: "purchases" },
   { href: "/breeding", en: "Breeding", bn: "প্রজনন", icon: "breeding" },
   { href: "/health", en: "Health", bn: "স্বাস্থ্য", icon: "health" },
