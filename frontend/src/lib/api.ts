@@ -180,6 +180,10 @@ export const apiRoutes = {
     warehouses: "/herd/warehouses", warehouse: (id: string) => `/herd/warehouses/${id}`,
     suppliers: "/herd/suppliers", supplier: (id: string) => `/herd/suppliers/${id}`,
   },
+  simpleCows: {
+    root: "/simple-cows",
+    item: (id: string) => `/simple-cows/${id}`,
+  },
   evaluations: {
     root: "/evaluations", preview: "/evaluations/calculate-preview", marketPrices: "/evaluations/market-prices",
     marketPrice: (id: string) => `/evaluations/market-prices/${id}`,

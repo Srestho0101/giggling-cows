@@ -3,6 +3,7 @@ import React from "react";
 export type IconName =
   | "today"
   | "herd"
+  | "simple-cows"
   | "purchases"
   | "breeding"
   | "health"
@@ -37,6 +38,12 @@ const iconMap: Record<IconName, React.ReactNode> = {
     <>
       <path d="M7 8.5 5 6l-2 1v4l2 1M17 8.5 19 6l2 1v4l-2 1" />
       <path d="M5 11c0-3 2.5-5 7-5s7 2 7 5v4c0 3-2.5 5-7 5s-7-2-7-5zM9 12h.01M15 12h.01M10 16h4" />
+    </>
+  ),
+  "simple-cows": (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
     </>
   ),
   purchases: (

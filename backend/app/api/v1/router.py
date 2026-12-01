@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     labor,
     reports,
     sales,
+    simple_cows,
 )
 
 api_router = APIRouter()
@@ -16,6 +17,7 @@ api_router = APIRouter()
 api_router.include_router(audit.router, prefix="/audit", tags=["Audit History"])
 api_router.include_router(auth.router, prefix="/auth", tags=["Authentication & Profile"])
 api_router.include_router(cows.router, prefix="/herd", tags=["Herd & Farm Structure"])
+api_router.include_router(simple_cows.router, prefix="/simple-cows", tags=["Simple Cows"])
 api_router.include_router(evaluations.router, prefix="/evaluations", tags=["Purchase Evaluation"])
 api_router.include_router(feeding.router, prefix="/feeding", tags=["Feed & Expenses"])
 api_router.include_router(labor.router, prefix="/labor", tags=["Workers & Labor"])

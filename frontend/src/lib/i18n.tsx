@@ -37,6 +37,8 @@ const BN_DICTIONARY: Record<string, string> = {
   // Navigation & Page titles
   Today: "আজ",
   Herd: "পাল",
+  "Simple Cows": "সহজ গরু তালিকা",
+  "Single-page cow register with 11 simple text fields.": "১১টি সহজ ফিল্ডসহ এক পাতায় গরুর তথ্য তালিকা।",
   Purchases: "ক্রয়",
   Breeding: "প্রজনন",
   Health: "স্বাস্থ্য",
