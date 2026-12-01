@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, apiRoutes } from "@/lib/api";
 import { btn, Notice, ui } from "@/components/ui";
+import { useI18n } from "@/lib/i18n";
 
 type SimpleCowFieldKey =
   | "purchase_date"
@@ -63,6 +64,7 @@ const EMPTY_FORM: SimpleCowFormState = {
 };
 
 export function SimpleCowsWorkspace() {
+  const { tr, integer } = useI18n();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<SimpleCowFormState>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -117,7 +119,7 @@ export function SimpleCowsWorkspace() {
 
     const hasValue = SIMPLE_COW_FIELDS.some((field) => form[field.key].trim().length > 0);
     if (!hasValue) {
-      setError("Please fill in at least one field before saving.");
+      setError(tr("Please fill in at least one field before saving."));
       return;
     }
 
@@ -128,19 +130,19 @@ export function SimpleCowsWorkspace() {
           method: "PATCH",
           body: form,
         });
-        setSuccess("Cow record updated.");
+        setSuccess(tr("Cow record updated."));
       } else {
         await apiRequest<SimpleCowRecord>(apiRoutes.simpleCows.root, {
           method: "POST",
           body: form,
         });
-        setSuccess("Cow record saved.");
+        setSuccess(tr("Cow record saved."));
       }
       setForm(EMPTY_FORM);
       setEditingId(null);
       await queryClient.invalidateQueries({ queryKey: ["simple-cows"] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save record.");
+      setError(err instanceof Error ? err.message : tr("Failed to save record."));
     } finally {
       setSubmitting(false);
     }
@@ -159,10 +161,10 @@ export function SimpleCowsWorkspace() {
         setEditingId(null);
       }
       setConfirmDeleteId(null);
-      setSuccess("Cow record deleted.");
+      setSuccess(tr("Cow record deleted."));
       await queryClient.invalidateQueries({ queryKey: ["simple-cows"] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete record.");
+      setError(err instanceof Error ? err.message : tr("Failed to delete record."));
     } finally {
       setDeletingId(null);
     }
@@ -173,11 +175,11 @@ export function SimpleCowsWorkspace() {
       <form onSubmit={handleSubmit} className={`${ui.card} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
           <h2 className="text-[15px] font-semibold text-ink">
-            {editingId ? "Edit Cow Information" : "Add Cow Information"}
+            {editingId ? tr("Edit Cow Information") : tr("Add Cow Information")}
           </h2>
           {editingId && (
             <button type="button" onClick={cancelEdit} className={btn("secondary", "sm")}>
-              Cancel Edit
+              {tr("Cancel Edit")}
             </button>
           )}
         </div>
@@ -191,13 +193,13 @@ export function SimpleCowsWorkspace() {
               key={field.key}
               className={`${ui.label} ${field.fullWidth ? "sm:col-span-2 lg:col-span-3" : ""}`}
             >
-              <span>{field.label}</span>
+              <span>{tr(field.label)}</span>
               {field.multiline ? (
                 <textarea
                   rows={2}
                   value={form[field.key]}
                   onChange={(e) => updateField(field.key, e.target.value)}
-                  placeholder={field.placeholder}
+                  placeholder={tr(field.placeholder)}
                   className={ui.textarea}
                 />
               ) : (
@@ -205,7 +207,7 @@ export function SimpleCowsWorkspace() {
                   type="text"
                   value={form[field.key]}
                   onChange={(e) => updateField(field.key, e.target.value)}
-                  placeholder={field.placeholder}
+                  placeholder={tr(field.placeholder)}
                   className={ui.input}
                 />
               )}
@@ -215,7 +217,7 @@ export function SimpleCowsWorkspace() {
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <button type="submit" disabled={submitting} className={btn("primary", "md")}>
-            {submitting ? "Saving..." : editingId ? "Update Cow" : "Save Cow"}
+            {submitting ? tr("Saving…") : editingId ? tr("Update Cow") : tr("Save Cow")}
           </button>
           <button
             type="button"
@@ -228,7 +230,7 @@ export function SimpleCowsWorkspace() {
             }}
             className={btn("quiet", "md")}
           >
-            Clear
+            {tr("Clear")}
           </button>
         </div>
       </form>
@@ -236,31 +238,31 @@ export function SimpleCowsWorkspace() {
       <section className="overflow-hidden rounded-[8px] border border-line bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div className="flex items-center gap-2">
-            <h2 className="text-[14px] font-semibold text-ink">Saved Cows</h2>
+            <h2 className="text-[14px] font-semibold text-ink">{tr("Saved Cows")}</h2>
             <span className="inline-flex items-center rounded-[4px] border border-line bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-muted tabular-nums">
-              {filteredRows.length}
+              {integer(filteredRows.length)}
             </span>
           </div>
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search any field..."
-            aria-label="Search saved cows"
+            placeholder={tr("Search any field...")}
+            aria-label={tr("Search saved cows")}
             className={`${ui.input} max-w-xs`}
           />
         </div>
 
         {cowsQuery.isLoading ? (
-          <p className="p-4 text-[13px] text-muted">Loading...</p>
+          <p className="p-4 text-[13px] text-muted">{tr("Loading...")}</p>
         ) : cowsQuery.isError ? (
           <div className="p-4">
             <Notice tone="error">
-              {cowsQuery.error instanceof Error ? cowsQuery.error.message : "Could not load records."}
+              {cowsQuery.error instanceof Error ? cowsQuery.error.message : tr("Could not load records.")}
             </Notice>
           </div>
         ) : filteredRows.length === 0 ? (
-          <p className="p-4 text-[13px] text-muted">No cow records yet.</p>
+          <p className="p-4 text-[13px] text-muted">{tr("No cow records yet.")}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-[13px]">
@@ -268,10 +270,10 @@ export function SimpleCowsWorkspace() {
                 <tr className="border-b border-line bg-subtle text-[12px] font-medium text-muted">
                   {SIMPLE_COW_FIELDS.map((field) => (
                     <th key={field.key} className="whitespace-nowrap px-3 py-2.5">
-                      {field.label}
+                      {tr(field.label)}
                     </th>
                   ))}
-                  <th className="whitespace-nowrap px-3 py-2.5 text-right">Actions</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 text-right">{tr("Actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -289,7 +291,7 @@ export function SimpleCowsWorkspace() {
                           onClick={() => startEdit(row)}
                           className={btn("secondary", "sm")}
                         >
-                          Edit
+                          {tr("Edit")}
                         </button>
                         {confirmDeleteId === row.simple_cow_id ? (
                           <>
@@ -299,14 +301,14 @@ export function SimpleCowsWorkspace() {
                               onClick={() => handleDelete(row.simple_cow_id)}
                               className={btn("danger", "sm")}
                             >
-                              {deletingId === row.simple_cow_id ? "..." : "Confirm"}
+                              {deletingId === row.simple_cow_id ? "..." : tr("Confirm")}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
                               className={btn("quiet", "sm")}
                             >
-                              Cancel
+                              {tr("Cancel")}
                             </button>
                           </>
                         ) : (
@@ -315,7 +317,7 @@ export function SimpleCowsWorkspace() {
                             onClick={() => setConfirmDeleteId(row.simple_cow_id)}
                             className={btn("danger", "sm")}
                           >
-                            Delete
+                            {tr("Delete")}
                           </button>
                         )}
                       </div>
