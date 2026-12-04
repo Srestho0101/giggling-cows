@@ -75,4 +75,13 @@ async def health_check():
         "project": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "currency": settings.DEFAULT_CURRENCY,
+        "Developer": "Muntah Mahfuz Srestho",
+    }
+
+@app.get("/developer")
+def get_developer_info():
+    return {
+        "name": "Muntah Mahfuz Srestho",
+        "Email": "srestho1298@gmail.com",
+        "Hometown": "Kajipara, Thakurgaon",
     }
