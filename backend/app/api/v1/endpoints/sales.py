@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 import uuid
@@ -19,6 +19,7 @@ from app.schemas.sales import (
     MilkCowSchedulesUpdate,
     MilkProductionBatchCreate,
     MilkProductionBatchRead,
+    MilkProductionBatchVoid,
     MilkProductionCreate,
     MilkProductionRead,
     MilkProductionUpdate,
@@ -176,10 +177,13 @@ async def list_milk_production_batches(
     session: Optional[str] = Query(default=None, pattern="^(morning|noon|evening)$"),
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
+    include_voided: bool = False,
     db: AsyncSession = Depends(get_db),
     current_user: AuthUser = Depends(get_current_user),
 ):
     batch_stmt = select(MilkProductionBatch)
+    if not include_voided:
+        batch_stmt = batch_stmt.where(MilkProductionBatch.is_void == False)
     legacy_stmt = select(MilkProduction).where(
         MilkProduction.batch_id.is_(None),
         MilkProduction.is_archived == False,
@@ -205,7 +209,6 @@ async def list_milk_production_batches(
             select(MilkProduction).where(
                 MilkProduction.batch_id.in_([batch.batch_id for batch in batches]),
                 MilkProduction.is_archived == False,
-                MilkProduction.is_void == False,
             )
         )).scalars().all()
         for row in batch_rows:
@@ -226,7 +229,10 @@ async def list_milk_production_batches(
             (batch.production_date, batch.session),
             (Decimal("0.00"), []),
         )
-        batch_cow_ids = [row.cow_id for row in rows_by_batch.get(batch.batch_id, [])]
+        batch_rows_list = rows_by_batch.get(batch.batch_id, [])
+        if not batch.is_void:
+            batch_rows_list = [row for row in batch_rows_list if not row.is_void]
+        batch_cow_ids = [row.cow_id for row in batch_rows_list]
         cow_ids = list(dict.fromkeys([*batch_cow_ids, *legacy_cow_ids]))
         result.append(
             MilkProductionBatchRead(
@@ -236,6 +242,8 @@ async def list_milk_production_batches(
                 total_liters=batch.total_liters + legacy_total,
                 cow_ids=cow_ids,
                 cow_count=len(cow_ids),
+                is_void=batch.is_void,
+                void_reason=batch.void_reason,
             )
         )
 
@@ -247,6 +255,8 @@ async def list_milk_production_batches(
             total_liters=total_liters,
             cow_ids=list(dict.fromkeys(cow_ids)),
             cow_count=len(set(cow_ids)),
+            is_void=False,
+            void_reason=None,
         )
         for (record_date, record_session), (total_liters, cow_ids) in legacy_groups.items()
     )
@@ -291,6 +301,10 @@ async def save_milk_production_batch(
         await db.flush()
     else:
         batch.total_liters = data.total_liters
+        batch.is_void = False
+        batch.void_reason = None
+        batch.voided_at = None
+        batch.voided_by = None
         batch.updated_by = current_user.id
 
     record_stmt = select(MilkProduction).where(
@@ -368,6 +382,92 @@ async def save_milk_production_batch(
         total_liters=batch.total_liters,
         cow_ids=[row.cow_id for row in saved_rows],
         cow_count=len(saved_rows),
+        is_void=batch.is_void,
+        void_reason=batch.void_reason,
+    )
+
+
+@router.post("/milk/batches/void", response_model=MilkProductionBatchRead)
+async def void_milk_production_batch(
+    data: MilkProductionBatchVoid,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER, UserRole.DATA_ENTRY])),
+):
+    batch = (
+        await db.execute(
+            select(MilkProductionBatch).where(
+                MilkProductionBatch.production_date == data.production_date,
+                MilkProductionBatch.session == data.session,
+            )
+        )
+    ).scalar_one_or_none()
+
+    record_stmt = select(MilkProduction).where(
+        MilkProduction.production_date == data.production_date,
+        MilkProduction.session == data.session,
+        MilkProduction.is_archived == False,
+    )
+    if batch is not None:
+        record_stmt = record_stmt.where(
+            (MilkProduction.batch_id == batch.batch_id) | MilkProduction.batch_id.is_(None)
+        )
+    records = (await db.execute(record_stmt)).scalars().all()
+
+    if batch is None and not records:
+        raise HTTPException(status_code=404, detail="Milk session batch not found.")
+
+    if batch is not None and batch.is_void:
+        raise HTTPException(status_code=400, detail="Milk session batch is already voided.")
+    if batch is None and all(r.is_void for r in records):
+        raise HTTPException(status_code=400, detail="Milk session is already voided.")
+
+    now = datetime.now(timezone.utc)
+    if batch is None:
+        legacy_total = sum((r.liters for r in records if not r.is_void), Decimal("0.00"))
+        batch = MilkProductionBatch(
+            production_date=data.production_date,
+            session=data.session,
+            total_liters=legacy_total,
+            is_void=True,
+            void_reason=data.void_reason,
+            voided_at=now,
+            voided_by=current_user.id,
+            created_by=current_user.id,
+            updated_by=current_user.id,
+        )
+        db.add(batch)
+        await db.flush()
+    else:
+        batch.is_void = True
+        batch.void_reason = data.void_reason
+        batch.voided_at = now
+        batch.voided_by = current_user.id
+        batch.updated_by = current_user.id
+
+    cow_ids: list[uuid.UUID] = []
+    for record in records:
+        record.batch_id = batch.batch_id
+        if not record.is_void:
+            before = capture_lifecycle_state(record)
+            record.is_void = True
+            record.void_reason = data.void_reason
+            record.voided_at = now
+            record.voided_by = current_user.id
+            record.updated_by = current_user.id
+            record_lifecycle_changes(db, record, before, current_user.id, current_user.email)
+        cow_ids.append(record.cow_id)
+
+    await db.commit()
+    unique_cow_ids = list(dict.fromkeys(cow_ids))
+    return MilkProductionBatchRead(
+        batch_id=batch.batch_id,
+        production_date=batch.production_date,
+        session=batch.session,
+        total_liters=batch.total_liters,
+        cow_ids=unique_cow_ids,
+        cow_count=len(unique_cow_ids),
+        is_void=batch.is_void,
+        void_reason=batch.void_reason,
     )
 
 

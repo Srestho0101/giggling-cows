@@ -31,7 +31,7 @@ class MilkProduction(Base, AuditMixin, ArchiveAuditMixin, VoidAuditMixin):
     cow: Mapped["Cow"] = relationship("Cow")
 
 
-class MilkProductionBatch(Base, AuditMixin):
+class MilkProductionBatch(Base, AuditMixin, VoidAuditMixin):
     __tablename__ = "milk_production_batches"
 
     batch_id: Mapped[uuid.UUID] = mapped_column(
@@ -40,6 +40,8 @@ class MilkProductionBatch(Base, AuditMixin):
     production_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     session: Mapped[str] = mapped_column(String(20), nullable=False)
     total_liters: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
+    is_void: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    void_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("production_date", "session", name="unique_milk_production_batch_session"),

@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ConfirmActionModal } from "@/components/confirm-modal";
 import { Badge, btn, DateInput, Notice, ui } from "@/components/ui";
 import { apiQuery, apiRequest, apiRoutes } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -24,6 +25,8 @@ type SessionBatch = {
   total_liters: number;
   cow_ids: string[];
   cow_count: number;
+  is_void?: boolean;
+  void_reason?: string | null;
 };
 type ScheduleDraft = { gives_milk: boolean; milking_sessions: MilkSession[] };
 
@@ -76,6 +79,8 @@ export function MilkRecordsWorkspace() {
   const [totalLitersOverride, setTotalLitersOverride] = useState<Record<string, string>>({});
   const [rosterOpen, setRosterOpen] = useState(false);
   const [showAllFemales, setShowAllFemales] = useState(false);
+  const [showVoided, setShowVoided] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<SessionBatch | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingRoster, setSavingRoster] = useState(false);
   const [error, setError] = useState("");
@@ -93,8 +98,8 @@ export function MilkRecordsWorkspace() {
   );
 
   const batchQueryKey = useMemo(
-    () => ["milk-batches", date] as const,
-    [date]
+    () => ["milk-batches", date, showVoided] as const,
+    [date, showVoided]
   );
 
   const batchesQuery = useQuery({
@@ -104,6 +109,7 @@ export function MilkRecordsWorkspace() {
         apiQuery(apiRoutes.sales.milkBatches, {
           start_date: previousDate(date, 6),
           end_date: date,
+          include_voided: showVoided ? "true" : undefined,
         })
       ),
     enabled: Boolean(date),
@@ -111,7 +117,9 @@ export function MilkRecordsWorkspace() {
   });
 
   const batches = useMemo(() => batchesQuery.data ?? [], [batchesQuery.data]);
-  const currentBatch = batches.find((item) => item.production_date === date && item.session === session);
+  const currentBatch = batches.find(
+    (item) => item.production_date === date && item.session === session && !item.is_void
+  );
 
   const sessionKey = `${date}:${session}`;
   const totalLiters =
@@ -594,21 +602,32 @@ export function MilkRecordsWorkspace() {
       </section>
 
       <section className="overflow-hidden rounded-lg border border-line bg-surface">
-        <div className="border-b border-line px-4 py-3.5">
-          <h2 className="text-[14px] font-semibold text-ink">{tr("Recent milk sessions")}</h2>
-          <p className="mt-0.5 text-[11px] text-muted">
-            {tr("Session totals from the selected day and previous six days.", "নির্বাচিত দিন এবং আগের ৬ দিনের সেশন মোট।")}
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3.5">
+          <div>
+            <h2 className="text-[14px] font-semibold text-ink">{tr("Recent milk sessions")}</h2>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {tr("Session totals from the selected day and previous six days.", "নির্বাচিত দিন এবং আগের ৬ দিনের সেশন মোট।")}
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-[12px] text-muted cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showVoided}
+              onChange={(event) => setShowVoided(event.target.checked)}
+              className="size-4 accent-emerald-700"
+            />
+            <span>{tr("Show voided", "বাতিলকৃত দেখান")}</span>
+          </label>
         </div>
         {loadingBatch ? (
           <p className="p-5 text-center text-[12px] text-muted">{tr("Loading recent sessions…", "সাম্প্রতিক সেশন লোড হচ্ছে…")}</p>
         ) : batches.length === 0 ? (
-          <p className="p-5 text-center text-[12px] text-muted">
+          <p className="p-5 text-center text-muted text-[12px]">
             {tr("No milk sessions recorded in this date range.", "এই সময়ে কোনো দুধ সেশন রেকর্ড করা হয়নি।")}
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-[12px]">
+            <table className="w-full min-w-[580px] text-left text-[12px]">
               <thead className="bg-subtle text-[10px] uppercase tracking-wide text-muted">
                 <tr>
                   <th className="px-4 py-2.5 font-semibold">{tr("Date")}</th>
@@ -616,17 +635,46 @@ export function MilkRecordsWorkspace() {
                   <th className="px-4 py-2.5 text-right font-semibold">{tr("Cows")}</th>
                   <th className="px-4 py-2.5 text-right font-semibold">{tr("Total")}</th>
                   <th className="px-4 py-2.5 text-right font-semibold">{tr("Average", "গড়")}</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">{tr("Actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {batches.map((item) => (
-                  <tr key={`${item.production_date}-${item.session}`}>
-                    <td className="px-4 py-2.5 text-ink tabular-nums">{fmtDate(item.production_date)}</td>
-                    <td className="px-4 py-2.5 text-ink">{enumLabel(item.session)}</td>
-                    <td className="px-4 py-2.5 text-right text-ink tabular-nums">{num(item.cow_count, 0)}</td>
-                    <td className="px-4 py-2.5 text-right font-medium text-ink tabular-nums">{num(item.total_liters)} L</td>
+                  <tr
+                    key={`${item.production_date}-${item.session}-${item.is_void ? "void" : "active"}`}
+                    className={item.is_void ? "bg-subtle/40 text-muted" : undefined}
+                  >
+                    <td className="px-4 py-2.5 tabular-nums">{fmtDate(item.production_date)}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{enumLabel(item.session)}</span>
+                        {item.is_void && (
+                          <Badge tone="bad">{tr("Voided", "বাতিল")}</Badge>
+                        )}
+                      </div>
+                      {item.is_void && item.void_reason && (
+                        <p className="mt-0.5 text-[11px] text-muted">{item.void_reason}</p>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{num(item.cow_count, 0)}</td>
+                    <td className={`px-4 py-2.5 text-right font-medium tabular-nums ${item.is_void ? "line-through" : "text-ink"}`}>
+                      {num(item.total_liters)} L
+                    </td>
                     <td className="px-4 py-2.5 text-right text-muted tabular-nums">
                       {item.cow_count ? num(Number(item.total_liters) / item.cow_count) : num(0)} L
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      {item.is_void ? (
+                        <span className="text-[11px] text-muted">{tr("Voided", "বাতিল")}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setVoidTarget(item)}
+                          className="text-[12px] font-medium text-danger hover:underline cursor-pointer"
+                        >
+                          {tr("Void")}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -635,6 +683,50 @@ export function MilkRecordsWorkspace() {
           </div>
         )}
       </section>
+
+      <ConfirmActionModal
+        config={
+          voidTarget
+            ? {
+                title: tr("Void milk session?", "দুধ সেশন বাতিল করবেন?"),
+                description: `${fmtDate(voidTarget.production_date)} · ${enumLabel(voidTarget.session)} · ${num(voidTarget.total_liters)} L`,
+                mode: "reason",
+                confirmLabel: tr("Void"),
+                tone: "danger",
+                reasonLabel: tr("Reason for voiding"),
+                onConfirm: async (reason) => {
+                  const key = `${voidTarget.production_date}:${voidTarget.session}`;
+                  await apiRequest(apiRoutes.sales.milkBatchesVoid, {
+                    method: "POST",
+                    body: {
+                      production_date: voidTarget.production_date,
+                      session: voidTarget.session,
+                      void_reason: reason ?? "",
+                    },
+                  });
+                  setTotalLitersOverride((current) => {
+                    const next = { ...current };
+                    delete next[key];
+                    return next;
+                  });
+                  setSelectedCowOverride((current) => {
+                    const next = { ...current };
+                    delete next[key];
+                    return next;
+                  });
+                  setNotice(tr("Milk session voided.", "দুধ সেশন বাতিল করা হয়েছে।"));
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ["milk-batches"] }),
+                    queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+                    queryClient.invalidateQueries({ queryKey: ["reports-profitability"] }),
+                    queryClient.invalidateQueries({ queryKey: ["milk-summary"] }),
+                  ]);
+                },
+              }
+            : null
+        }
+        onClose={() => setVoidTarget(null)}
+      />
     </div>
   );
 }

@@ -20,6 +20,7 @@ export type FormField = {
   type?: "text" | "date" | "number" | "select" | "textarea" | "weekdays";
   required?: boolean;
   requiredOnCreate?: boolean;
+  createOnly?: boolean;
   editOnly?: boolean;
   placeholder?: string;
   min?: string;
@@ -163,6 +164,7 @@ export function DataWorkbench({
 
   const visibleFields = fields.filter(
     (field) =>
+      (!field.createOnly || editing === null) &&
       (!field.editOnly || editing !== null) &&
       (!field.showWhen ||
         field.showWhen.equals.includes(values[field.showWhen.field] ?? field.defaultValue ?? ""))

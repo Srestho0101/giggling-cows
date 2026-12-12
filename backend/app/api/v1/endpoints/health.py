@@ -36,6 +36,7 @@ from app.schemas.health import (
 from app.services.breeding_service import (
     DRY_OFF_DAYS_BEFORE_CALVING,
     fail_prior_open_breedings,
+    is_eligible_sire_cow,
     record_calving_for_pregnancy,
     resolve_or_create_sire_for_breeding,
     sire_display_name,
@@ -230,7 +231,7 @@ async def list_sires(
     }
     created_any = False
     for bull in active_bulls:
-        if bull.cow_id not in existing_on_farm_ids:
+        if bull.cow_id not in existing_on_farm_ids and is_eligible_sire_cow(bull):
             db.add(
                 Sire(
                     source_type="on_farm",
@@ -251,7 +252,11 @@ async def list_sires(
     if not include_archived:
         stmt = stmt.where(Sire.is_archived == False)
     rows = (await db.execute(stmt)).scalars().unique().all()
-    return [_to_sire_read(s) for s in rows]
+    return [
+        _to_sire_read(s)
+        for s in rows
+        if s.source_type != "on_farm" or is_eligible_sire_cow(s.cow)
+    ]
 
 
 @router.post("/sires", response_model=SireRead, status_code=status.HTTP_201_CREATED)
@@ -264,6 +269,11 @@ async def create_sire(
         cow = await db.get(Cow, data.cow_id)
         if not cow:
             raise HTTPException(status_code=404, detail="Cow not found")
+        if not is_eligible_sire_cow(cow):
+            raise HTTPException(
+                status_code=422,
+                detail="Only active male bulls can be registered as on-farm sires.",
+            )
         existing = (
             await db.execute(select(Sire).where(Sire.source_type == "on_farm", Sire.cow_id == data.cow_id))
         ).scalar_one_or_none()

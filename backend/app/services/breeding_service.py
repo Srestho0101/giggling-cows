@@ -14,6 +14,14 @@ from app.schemas.health import CalvingRequest
 GESTATION_DAYS = 283
 DRY_OFF_DAYS_BEFORE_CALVING = 60
 VWP_DAYS_AFTER_CALVING = 50
+INELIGIBLE_SIRE_COW_TYPES = {"bull calf", "ox"}
+
+
+def is_eligible_sire_cow(cow: Optional[Cow]) -> bool:
+    if not cow or cow.sex != "male" or cow.is_archived or cow.status != "active":
+        return False
+    cow_type = (cow.cow_type or "").strip().lower()
+    return cow_type not in INELIGIBLE_SIRE_COW_TYPES
 
 
 def sire_display_name(sire: Optional[Sire]) -> Optional[str]:
@@ -45,12 +53,25 @@ async def resolve_or_create_sire_for_breeding(
         if not sire:
             raise HTTPException(status_code=404, detail="Sire registry entry not found")
         if sire.source_type == "on_farm":
+            if sire.cow_id:
+                cow = await session.get(Cow, sire.cow_id)
+                if not is_eligible_sire_cow(cow):
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Only active male bulls can be used as on-farm sires.",
+                    )
             return sire.sire_id, sire.cow_id, None, None
         code = (semen_code or sire.semen_code or sire.bull_name or "AI").strip()
         provider = semen_provider or sire.provider
         return sire.sire_id, None, code, provider
 
     if sire_cow_id:
+        cow = await session.get(Cow, sire_cow_id)
+        if not is_eligible_sire_cow(cow):
+            raise HTTPException(
+                status_code=422,
+                detail="Only active male bulls can be used as on-farm sires.",
+            )
         stmt = select(Sire).where(
             Sire.source_type == "on_farm",
             Sire.cow_id == sire_cow_id,
@@ -58,7 +79,6 @@ async def resolve_or_create_sire_for_breeding(
         )
         sire = (await session.execute(stmt)).scalar_one_or_none()
         if not sire:
-            cow = await session.get(Cow, sire_cow_id)
             sire = Sire(
                 source_type="on_farm",
                 cow_id=sire_cow_id,
