@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, apiRoutes } from "@/lib/api";
 import { btn, Notice, ui } from "@/components/ui";
@@ -172,6 +173,14 @@ export function SimpleCowsWorkspace() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-line bg-subtle/60 px-4 py-2.5 text-[12.5px] text-muted">
+        <span>
+          {tr("Standalone quick register — records here are separate from the main Herd module.")}
+        </span>
+        <Link href="/herd" className="font-medium text-accent hover:underline">
+          {tr("Open Herd module →")}
+        </Link>
+      </div>
       <form onSubmit={handleSubmit} className={`${ui.card} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
           <h2 className="text-[15px] font-semibold text-ink">

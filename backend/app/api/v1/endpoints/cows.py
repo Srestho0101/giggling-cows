@@ -35,6 +35,8 @@ from app.schemas.herd import (
     WeightRecordCreate,
     WeightRecordRead,
     WeightRecordUpdate,
+    normalize_cow_category,
+    validate_sex_and_cow_type,
 )
 from app.services.breeding_service import sire_display_name
 from app.services.safe_data_operations import capture_lifecycle_state, record_lifecycle_changes
@@ -689,6 +691,17 @@ async def create_cow(
     )
     db.add(wh_hist)
 
+    if data.initial_weight_kg is not None:
+        db.add(
+            WeightRecord(
+                cow_id=cow.cow_id,
+                weigh_date=cow.acquisition_date,
+                weight_kg=data.initial_weight_kg,
+                created_by=current_user.id,
+                updated_by=current_user.id,
+            )
+        )
+
     await db.commit()
     return await get_cow_detail(cow.cow_id, db, current_user)
 
@@ -755,6 +768,22 @@ async def update_cow(
 
     if update_dict.get("dam_id") == cow_id or update_dict.get("sire_id") == cow_id:
         raise HTTPException(status_code=400, detail="A cow cannot be its own dam or sire.")
+
+    if "category" in update_dict and update_dict["category"] is not None:
+        try:
+            update_dict["category"] = normalize_cow_category(update_dict["category"])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    if "sex" in update_dict or "cow_type" in update_dict:
+        next_sex = update_dict.get("sex") or cow.sex
+        next_cow_type = update_dict["cow_type"] if "cow_type" in update_dict else cow.cow_type
+        try:
+            normalized_cow_type = validate_sex_and_cow_type(next_sex, next_cow_type)
+            if "cow_type" in update_dict:
+                update_dict["cow_type"] = normalized_cow_type
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
 
     next_acquisition = update_dict.get("acquisition_type", cow.acquisition_type)
     next_birth_date = update_dict.get("birth_date", cow.birth_date)

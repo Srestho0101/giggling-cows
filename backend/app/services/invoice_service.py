@@ -228,8 +228,39 @@ async def update_sales_invoice(
         else:
             invoice.status = "paid"
     invoice.updated_by = user_id
+    if invoice.status in ("issued", "partially_paid", "paid"):
+        await session.flush()
+        stmt_lines = (
+            select(SalesInvoice)
+            .options(selectinload(SalesInvoice.lines))
+            .where(SalesInvoice.invoice_id == invoice.invoice_id)
+            .execution_options(populate_existing=True)
+        )
+        refreshed = (await session.execute(stmt_lines)).scalar_one()
+        await _mark_invoice_animals_sold(session, refreshed, user_id)
     await session.flush()
     return invoice
+
+
+async def _mark_invoice_animals_sold(
+    session: AsyncSession,
+    invoice: SalesInvoice,
+    user_id: Optional[uuid.UUID],
+) -> None:
+    customer = await session.get(Customer, invoice.customer_id)
+    for line in invoice.lines:
+        if line.item_type == "animal" and line.cow_id:
+            cow = await session.get(Cow, line.cow_id)
+            if cow:
+                cow.status = "sold"
+                cow.gives_milk = False
+                cow.milking_sessions = []
+                cow.sold_date = cow.sold_date or invoice.invoice_date
+                cow.sale_price = cow.sale_price if cow.sale_price is not None else line.line_total
+                cow.buyer_name = cow.buyer_name or (customer.name if customer else None)
+                cow.buyer_phone = cow.buyer_phone or (customer.phone if customer else None)
+                cow.sale_notes = cow.sale_notes or invoice.notes or line.description
+                cow.updated_by = user_id
 
 
 async def update_invoice_status(
@@ -263,18 +294,7 @@ async def update_invoice_status(
                 detail=f"Cannot transition to 'issued' from '{invoice.status}'",
             )
         # Update any cow to 'sold' and record buyer/sale details
-        customer = await session.get(Customer, invoice.customer_id)
-        for line in invoice.lines:
-            if line.item_type == "animal" and line.cow_id:
-                cow = await session.get(Cow, line.cow_id)
-                if cow:
-                    cow.status = "sold"
-                    cow.sold_date = invoice.invoice_date
-                    cow.sale_price = line.line_total
-                    cow.buyer_name = customer.name if customer else cow.buyer_name
-                    cow.buyer_phone = customer.phone if customer else cow.buyer_phone
-                    cow.sale_notes = invoice.notes or line.description
-                    cow.updated_by = user_id
+        await _mark_invoice_animals_sold(session, invoice, user_id)
 
         invoice.status = "issued"
         invoice.updated_by = user_id
@@ -317,7 +337,13 @@ async def add_invoice_payment(
     payment_data: SalePaymentCreate,
     user_id: Optional[uuid.UUID] = None,
 ) -> SalePayment:
-    invoice = await session.get(SalesInvoice, invoice_id)
+    stmt = (
+        select(SalesInvoice)
+        .options(selectinload(SalesInvoice.lines))
+        .where(SalesInvoice.invoice_id == invoice_id)
+        .execution_options(populate_existing=True)
+    )
+    invoice = (await session.execute(stmt)).scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
@@ -352,6 +378,7 @@ async def add_invoice_payment(
     else:
         invoice.status = "partially_paid"
     invoice.updated_by = user_id
+    await _mark_invoice_animals_sold(session, invoice, user_id)
 
     await session.flush()
     return payment

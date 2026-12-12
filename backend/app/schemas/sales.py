@@ -90,6 +90,20 @@ class MilkProductionBatchCreate(BaseModel):
         return self
 
 
+class MilkProductionBatchVoid(BaseModel):
+    production_date: date
+    session: MilkSession
+    void_reason: str = Field(..., min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_reason(self):
+        cleaned = self.void_reason.strip()
+        if not cleaned:
+            raise ValueError("A reason is required when voiding a milk session.")
+        self.void_reason = cleaned
+        return self
+
+
 class MilkProductionBatchRead(BaseModel):
     batch_id: Optional[uuid.UUID] = None
     production_date: date
@@ -97,6 +111,8 @@ class MilkProductionBatchRead(BaseModel):
     total_liters: Decimal
     cow_ids: List[uuid.UUID]
     cow_count: int
+    is_void: bool = False
+    void_reason: Optional[str] = None
 
 
 # CUSTOMER

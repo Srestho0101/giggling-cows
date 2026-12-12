@@ -142,6 +142,8 @@ export function SalesInvoicesManager({
       queryClient.invalidateQueries({ queryKey: ["data-workbench"] }),
       queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       queryClient.invalidateQueries({ queryKey: ["herd-cows"] }),
+      queryClient.invalidateQueries({ queryKey: ["milk-workspace-cows"] }),
+      queryClient.invalidateQueries({ queryKey: ["global-cow-search"] }),
     ]);
   }
 

@@ -110,6 +110,52 @@ class CowWarehouseHistoryRead(AuditBase):
 
 
 # COW
+CANONICAL_COW_CATEGORIES = ("dairy", "beef", "duel-purpose")
+FEMALE_COW_TYPES = {
+    "cow": "Cow",
+    "heifer": "Heifer",
+    "heifer calf": "Heifer Calf",
+}
+MALE_COW_TYPES = {
+    "bull": "Bull",
+    "bull calf": "Bull Calf",
+    "ox": "Ox",
+}
+
+
+def normalize_cow_category(category: str) -> str:
+    cleaned = category.strip().lower()
+    if cleaned in ("dairy", "milking cow", "gaavi", "heifer", "heifer calf", "cow", "calf"):
+        return "dairy"
+    if cleaned in ("beef", "bull", "bull calf", "ox"):
+        return "beef"
+    if cleaned in ("dual-purpose", "dual purpose", "duel-purpose"):
+        return "duel-purpose"
+    raise ValueError("Category must be one of: dairy, beef, duel-purpose.")
+
+
+def validate_sex_and_cow_type(sex: str, cow_type: Optional[str]) -> Optional[str]:
+    if cow_type is None:
+        return None
+    cleaned = cow_type.strip()
+    if not cleaned:
+        return None
+    key = cleaned.lower()
+    if sex == "female":
+        if key in FEMALE_COW_TYPES:
+            return FEMALE_COW_TYPES[key]
+        if key in MALE_COW_TYPES:
+            raise ValueError("Female cows cannot have a male cow type (Bull, Bull Calf, Ox).")
+        raise ValueError("Invalid cow type for female cow. Choose Cow, Heifer, or Heifer Calf.")
+    if sex == "male":
+        if key in MALE_COW_TYPES:
+            return MALE_COW_TYPES[key]
+        if key in FEMALE_COW_TYPES:
+            raise ValueError("Male cows cannot have a female cow type (Cow, Heifer, Heifer Calf).")
+        raise ValueError("Invalid cow type for male cow. Choose Bull, Bull Calf, or Ox.")
+    return cleaned
+
+
 class CowBase(BaseModel):
     current_tag_number: str = Field(..., max_length=50)
     sex: str = Field(..., pattern="^(male|female)$")
@@ -129,6 +175,7 @@ class CowBase(BaseModel):
     sire_registry_id: Optional[uuid.UUID] = None
     origin_calving_id: Optional[uuid.UUID] = None
     birth_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
+    initial_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
     warehouse_id: uuid.UUID
     status: str = Field("active", pattern="^(active|sold|deceased|archived)$")
     gives_milk: Optional[bool] = None
@@ -145,6 +192,8 @@ class CowBase(BaseModel):
 class CowCreate(CowBase):
     @model_validator(mode="after")
     def validate_acquisition_rules(self) -> "CowCreate":
+        self.category = normalize_cow_category(self.category)
+        self.cow_type = validate_sex_and_cow_type(self.sex, self.cow_type)
         if self.acquisition_type == "born_on_farm":
             if self.supplier_id is not None:
                 raise ValueError("Born on farm cows cannot have a supplier_id.")

@@ -68,12 +68,21 @@ const cowFields: FormField[] = [
     name: "cow_type",
     label: "Cow type",
     type: "select",
+    showWhen: { field: "sex", equals: ["female"] },
     options: [
-      { value: "Bull Calf", label: "Bull Calf" },
-      { value: "Heifer Calf", label: "Heifer Calf" },
-      { value: "Bull", label: "Bull" },
       { value: "Cow", label: "Cow" },
       { value: "Heifer", label: "Heifer" },
+      { value: "Heifer Calf", label: "Heifer Calf" },
+    ],
+  },
+  {
+    name: "cow_type",
+    label: "Cow type",
+    type: "select",
+    showWhen: { field: "sex", equals: ["male"] },
+    options: [
+      { value: "Bull", label: "Bull" },
+      { value: "Bull Calf", label: "Bull Calf" },
       { value: "Ox", label: "Ox" },
     ],
   },
@@ -90,6 +99,7 @@ const cowFields: FormField[] = [
   },
   { name: "color", label: "Color", placeholder: "e.g. Black & white, Red" },
   { name: "marking", label: "Marking", placeholder: "e.g. White star on forehead" },
+  { name: "initial_weight_kg", label: "Initial weight (kg)", type: "number", min: "0.1", step: "0.1", createOnly: true },
   { name: "birth_date", label: "Birth date", type: "date" },
   {
     name: "acquisition_type",
@@ -243,6 +253,21 @@ export function HerdWorkspace() {
         }}
         columns={cowColumns}
         fields={cowFields}
+        validateForm={(vals) => {
+          const cowType = (vals.cow_type ?? "").trim().toLowerCase();
+          if (!cowType) return null;
+          const femaleTypes = new Set(["cow", "heifer", "heifer calf"]);
+          const maleTypes = new Set(["bull", "bull calf", "ox"]);
+          if (vals.sex === "female" && maleTypes.has(cowType)) {
+            const msg = tr("Female cows cannot have a male cow type (Bull, Bull Calf, Ox).");
+            return { message: msg, fieldErrors: { cow_type: msg } };
+          }
+          if (vals.sex === "male" && femaleTypes.has(cowType)) {
+            const msg = tr("Male cows cannot have a female cow type (Cow, Heifer, Heifer Calf).");
+            return { message: msg, fieldErrors: { cow_type: msg } };
+          }
+          return null;
+        }}
         query={query}
         rowHref={(row) => `/herd/${String(row.cow_id)}`}
         invalidateKeys={[["herd-cows"], ["global-cow-search"], ["milk-workspace-cows"]]}
@@ -2332,31 +2357,14 @@ function CategoryFilterSelect({
   onChange: (value: string) => void;
   placeholder: string;
 }) {
-  const { tr, enumLabel } = useI18n();
-  const [categories, setCategories] = useState<string[]>([
-    "dairy",
-    "beef",
-    "duel-purpose",
-  ]);
-  useEffect(() => {
-    void apiRequest<Record<string, unknown>[]>(apiRoutes.herd.cows)
-      .then((cows) => {
-        const defaults = ["dairy", "beef", "duel-purpose"];
-        const fromDb = cows
-          .map((c) => String(c.category ?? "").trim())
-          .filter(Boolean);
-        setCategories(Array.from(new Set([...defaults, ...fromDb])));
-      })
-      .catch(() => {});
-  }, []);
+  const { enumLabel } = useI18n();
+  const categories = ["dairy", "beef", "duel-purpose"];
   return (
     <select value={value} onChange={(event) => onChange(event.target.value)} className={ui.select}>
       <option value="">{placeholder}</option>
       {categories.map((cat) => (
         <option key={cat} value={cat}>
-          {cat === "dairy" || cat === "beef" || cat === "duel-purpose"
-            ? enumLabel(cat)
-            : tr(cat.charAt(0).toUpperCase() + cat.slice(1))}
+          {enumLabel(cat)}
         </option>
       ))}
     </select>

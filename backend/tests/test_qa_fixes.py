@@ -315,3 +315,453 @@ async def test_feed_stock_worker_advances_and_report_csvs(client: AsyncClient):
     milk_csv = await client.get("/api/v1/reports/milk-summary/csv", headers=auth)
     assert milk_csv.status_code == 200
     assert "text/csv" in milk_csv.headers["content-type"]
+
+
+@pytest.mark.asyncio
+async def test_health_records_list_no_duplicates_after_create_and_archive(client: AsyncClient):
+    auth = {"Authorization": "Bearer dev-user:admin"}
+    today = date.today()
+
+    wh = (
+        await client.post(
+            "/api/v1/herd/warehouses",
+            json={"name": "Health Test Shed", "capacity": 10},
+            headers=auth,
+        )
+    ).json()
+    cow = (
+        await client.post(
+            "/api/v1/herd/cows",
+            json={
+                "current_tag_number": "H-208",
+                "sex": "female",
+                "category": "dairy",
+                "cow_type": "Cow",
+                "acquisition_type": "born_on_farm",
+                "acquisition_date": str(today),
+                "warehouse_id": wh["warehouse_id"],
+            },
+            headers=auth,
+        )
+    ).json()
+
+    r1 = await client.post(
+        "/api/v1/health/records",
+        json={
+            "cow_id": cow["cow_id"],
+            "record_type": "checkup",
+            "record_date": str(today),
+            "cost": 10.0,
+        },
+        headers=auth,
+    )
+    assert r1.status_code == 201
+    r1_id = r1.json()["health_id"]
+
+    # Repeated list calls return exact single set without duplicates
+    for _ in range(3):
+        rows = (await client.get("/api/v1/health/records", headers=auth)).json()
+        ids = [row["health_id"] for row in rows]
+        assert ids == [r1_id]
+
+    # Archive removes it cleanly
+    arch = await client.patch(
+        f"/api/v1/health/records/{r1_id}",
+        json={"is_archived": True},
+        headers=auth,
+    )
+    assert arch.status_code == 200
+    assert (await client.get("/api/v1/health/records", headers=auth)).json() == []
+
+
+@pytest.mark.asyncio
+async def test_purchase_evaluation_decision_persists_all_values(client: AsyncClient):
+    auth = {"Authorization": "Bearer dev-user:admin"}
+    today = date.today()
+
+    for decision in ("pending", "bought", "returned"):
+        created = await client.post(
+            "/api/v1/evaluations",
+            json={
+                "evaluation_date": str(today),
+                "live_weight_kg": 350.0,
+                "growth_potential": "good",
+                "custom_net_weight_percent": 61.0,
+                "offered_price": 10000.0,
+                "market_price_per_kg": 300.0,
+                "decision": decision,
+            },
+            headers=auth,
+        )
+        assert created.status_code == 201
+        ev = created.json()
+        assert ev["decision"] == decision
+
+        # Edit decision and verify persistence (returned is terminal once set)
+        if decision != "returned":
+            new_decision = "bought" if decision == "pending" else "pending"
+            patched = await client.patch(
+                f"/api/v1/evaluations/{ev['evaluation_id']}",
+                json={"decision": new_decision},
+                headers=auth,
+            )
+            assert patched.status_code == 200
+            assert patched.json()["decision"] == new_decision
+
+
+@pytest.mark.asyncio
+async def test_milk_session_batch_voiding_and_totals(client: AsyncClient):
+    auth = {"Authorization": "Bearer dev-user:admin"}
+    today = date.today()
+
+    wh = (
+        await client.post(
+            "/api/v1/herd/warehouses",
+            json={"name": "Milking Shed", "capacity": 10},
+            headers=auth,
+        )
+    ).json()
+
+    cow_a = (
+        await client.post(
+            "/api/v1/herd/cows",
+            json={
+                "current_tag_number": "M-208",
+                "sex": "female",
+                "category": "dairy",
+                "cow_type": "Cow",
+                "acquisition_type": "born_on_farm",
+                "acquisition_date": str(today),
+                "warehouse_id": wh["warehouse_id"],
+            },
+            headers=auth,
+        )
+    ).json()
+    cow_b = (
+        await client.post(
+            "/api/v1/herd/cows",
+            json={
+                "current_tag_number": "M-322",
+                "sex": "female",
+                "category": "dairy",
+                "cow_type": "Cow",
+                "acquisition_type": "born_on_farm",
+                "acquisition_date": str(today),
+                "warehouse_id": wh["warehouse_id"],
+            },
+            headers=auth,
+        )
+    ).json()
+
+    # Record a 4.00 L morning session split across 2 cows
+    save_res = await client.post(
+        "/api/v1/sales/milk/batches",
+        json={
+            "production_date": str(today),
+            "session": "morning",
+            "total_liters": 4.00,
+            "cow_ids": [cow_a["cow_id"], cow_b["cow_id"]],
+        },
+        headers=auth,
+    )
+    assert save_res.status_code == 200
+    assert Decimal(save_res.json()["total_liters"]) == Decimal("4.00")
+
+    dash_before = (await client.get("/api/v1/reports/dashboard", headers=auth)).json()
+    assert Decimal(dash_before["milk_today_liters"]) == Decimal("4.00")
+
+    # Voiding without reason is rejected
+    bad_void = await client.post(
+        "/api/v1/sales/milk/batches/void",
+        json={
+            "production_date": str(today),
+            "session": "morning",
+            "void_reason": "   ",
+        },
+        headers=auth,
+    )
+    assert bad_void.status_code == 422
+
+    # Void the session with a reason
+    void_res = await client.post(
+        "/api/v1/sales/milk/batches/void",
+        json={
+            "production_date": str(today),
+            "session": "morning",
+            "void_reason": "Duplicate test entry",
+        },
+        headers=auth,
+    )
+    assert void_res.status_code == 200
+    assert void_res.json()["is_void"] is True
+    assert void_res.json()["void_reason"] == "Duplicate test entry"
+
+    # Excluded from active batch list and dashboard totals
+    active_batches = (await client.get("/api/v1/sales/milk/batches", headers=auth)).json()
+    assert active_batches == []
+
+    dash_after = (await client.get("/api/v1/reports/dashboard", headers=auth)).json()
+    assert Decimal(dash_after["milk_today_liters"]) == Decimal("0.00")
+
+    # Visible when include_voided=true
+    all_batches = (
+        await client.get("/api/v1/sales/milk/batches?include_voided=true", headers=auth)
+    ).json()
+    assert len(all_batches) == 1
+    assert all_batches[0]["is_void"] is True
+    assert all_batches[0]["void_reason"] == "Duplicate test entry"
+
+
+@pytest.mark.asyncio
+async def test_cow_sex_type_category_validation_and_sire_eligibility(client: AsyncClient):
+    auth = {"Authorization": "Bearer dev-user:admin"}
+    today = date.today()
+
+    wh = (
+        await client.post(
+            "/api/v1/herd/warehouses",
+            json={"name": "Validation Shed", "capacity": 10},
+            headers=auth,
+        )
+    ).json()
+
+    # Female cow with male cow_type rejected
+    bad_female = await client.post(
+        "/api/v1/herd/cows",
+        json={
+            "current_tag_number": "V-398",
+            "sex": "female",
+            "category": "dairy",
+            "cow_type": "Bull Calf",
+            "acquisition_type": "born_on_farm",
+            "acquisition_date": str(today),
+            "warehouse_id": wh["warehouse_id"],
+        },
+        headers=auth,
+    )
+    assert bad_female.status_code == 422
+
+    # Male cow with female cow_type rejected
+    bad_male = await client.post(
+        "/api/v1/herd/cows",
+        json={
+            "current_tag_number": "V-399",
+            "sex": "male",
+            "category": "beef",
+            "cow_type": "Heifer",
+            "acquisition_type": "born_on_farm",
+            "acquisition_date": str(today),
+            "warehouse_id": wh["warehouse_id"],
+        },
+        headers=auth,
+    )
+    assert bad_male.status_code == 422
+
+    # Unknown category rejected
+    bad_cat = await client.post(
+        "/api/v1/herd/cows",
+        json={
+            "current_tag_number": "V-400",
+            "sex": "female",
+            "category": "invalid_category",
+            "cow_type": "Cow",
+            "acquisition_type": "born_on_farm",
+            "acquisition_date": str(today),
+            "warehouse_id": wh["warehouse_id"],
+        },
+        headers=auth,
+    )
+    assert bad_cat.status_code == 422
+
+    # Create valid female cow, valid male Bull, and valid male Bull Calf
+    female = (
+        await client.post(
+            "/api/v1/herd/cows",
+            json={
+                "current_tag_number": "V-F1",
+                "sex": "female",
+                "category": "dairy",
+                "cow_type": "Cow",
+                "acquisition_type": "born_on_farm",
+                "acquisition_date": str(today),
+                "warehouse_id": wh["warehouse_id"],
+            },
+            headers=auth,
+        )
+    ).json()
+    bull = (
+        await client.post(
+            "/api/v1/herd/cows",
+            json={
+                "current_tag_number": "V-B1",
+                "sex": "male",
+                "category": "beef",
+                "cow_type": "Bull",
+                "acquisition_type": "born_on_farm",
+                "acquisition_date": str(today),
+                "warehouse_id": wh["warehouse_id"],
+            },
+            headers=auth,
+        )
+    ).json()
+    bull_calf = (
+        await client.post(
+            "/api/v1/herd/cows",
+            json={
+                "current_tag_number": "V-BC1",
+                "sex": "male",
+                "category": "beef",
+                "cow_type": "Bull Calf",
+                "acquisition_type": "born_on_farm",
+                "acquisition_date": str(today),
+                "warehouse_id": wh["warehouse_id"],
+            },
+            headers=auth,
+        )
+    ).json()
+
+    # Updating female cow to Bull fails
+    bad_patch = await client.patch(
+        f"/api/v1/herd/cows/{female['cow_id']}",
+        json={"cow_type": "Bull"},
+        headers=auth,
+    )
+    assert bad_patch.status_code == 422
+
+    # Sire registry only lists eligible active male Bull, not female or Bull Calf
+    sires = (await client.get("/api/v1/health/sires", headers=auth)).json()
+    sire_cow_ids = {s["cow_id"] for s in sires if s["cow_id"]}
+    assert bull["cow_id"] in sire_cow_ids
+    assert female["cow_id"] not in sire_cow_ids
+    assert bull_calf["cow_id"] not in sire_cow_ids
+
+    # Registering female or Bull Calf as on-farm sire is rejected
+    bad_sire = await client.post(
+        "/api/v1/health/sires",
+        json={"source_type": "on_farm", "cow_id": female["cow_id"]},
+        headers=auth,
+    )
+    assert bad_sire.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_animal_sale_invoice_marks_cow_sold_and_clears_milking(client: AsyncClient):
+    auth = {"Authorization": "Bearer dev-user:admin"}
+    today = date.today()
+
+    wh = (
+        await client.post(
+            "/api/v1/herd/warehouses",
+            json={"name": "Sale Test Shed", "capacity": 10},
+            headers=auth,
+        )
+    ).json()
+    cow = (
+        await client.post(
+            "/api/v1/herd/cows",
+            json={
+                "current_tag_number": "S-208",
+                "sex": "female",
+                "category": "dairy",
+                "cow_type": "Cow",
+                "acquisition_type": "born_on_farm",
+                "acquisition_date": str(today),
+                "warehouse_id": wh["warehouse_id"],
+            },
+            headers=auth,
+        )
+    ).json()
+    assert cow["status"] == "active"
+    assert cow["gives_milk"] is True
+
+    cust = (
+        await client.post(
+            "/api/v1/sales/customers",
+            json={"name": "Rahim Buyer", "phone": "01700000000", "customer_type": "meat_buyer"},
+            headers=auth,
+        )
+    ).json()
+
+    inv = (
+        await client.post(
+            "/api/v1/sales/invoices",
+            json={
+                "customer_id": cust["customer_id"],
+                "invoice_date": str(today),
+                "lines": [
+                    {
+                        "item_type": "animal",
+                        "cow_id": cow["cow_id"],
+                        "description": "Cow S-208",
+                        "quantity": 1,
+                        "unit_price": 300000,
+                    }
+                ],
+            },
+            headers=auth,
+        )
+    ).json()
+
+    # Issuing the invoice marks the cow sold and clears milking roster flags
+    issued = await client.patch(
+        f"/api/v1/sales/invoices/{inv['invoice_id']}/status",
+        json={"status": "issued"},
+        headers=auth,
+    )
+    assert issued.status_code == 200
+
+    cow_after_issue = (await client.get(f"/api/v1/herd/cows/{cow['cow_id']}", headers=auth)).json()
+    assert cow_after_issue["status"] == "sold"
+    assert cow_after_issue["gives_milk"] is False
+    assert cow_after_issue["milking_sessions"] == []
+    assert cow_after_issue["buyer_name"] == "Rahim Buyer"
+
+    # Active cows list excludes sold cow
+    active_cows = (await client.get("/api/v1/herd/cows?status=active", headers=auth)).json()
+    assert all(c["cow_id"] != cow["cow_id"] for c in active_cows)
+
+    # Paying the invoice keeps cow sold and non-milking
+    paid = await client.post(
+        f"/api/v1/sales/invoices/{inv['invoice_id']}/payments",
+        json={"payment_date": str(today), "amount": 300000, "payment_method": "cash"},
+        headers=auth,
+    )
+    assert paid.status_code == 201
+    cow_after_pay = (await client.get(f"/api/v1/herd/cows/{cow['cow_id']}", headers=auth)).json()
+    assert cow_after_pay["status"] == "sold"
+    assert cow_after_pay["gives_milk"] is False
+
+
+@pytest.mark.asyncio
+async def test_cow_create_initial_weight_writes_weight_history(client: AsyncClient):
+    auth = {"Authorization": "Bearer dev-user:admin"}
+    today = date.today()
+
+    wh = (
+        await client.post(
+            "/api/v1/herd/warehouses",
+            json={"name": "Weight Test Shed", "capacity": 10},
+            headers=auth,
+        )
+    ).json()
+    cow = (
+        await client.post(
+            "/api/v1/herd/cows",
+            json={
+                "current_tag_number": "W-101",
+                "sex": "female",
+                "category": "dairy",
+                "cow_type": "Cow",
+                "acquisition_type": "born_on_farm",
+                "acquisition_date": str(today),
+                "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 325.5,
+            },
+            headers=auth,
+        )
+    )
+    assert cow.status_code == 201
+    data = cow.json()
+    assert Decimal(data["latest_weight_kg"]) == Decimal("325.50")
+    assert len(data["weight_records"]) == 1
+    assert Decimal(data["weight_records"][0]["weight_kg"]) == Decimal("325.50")
