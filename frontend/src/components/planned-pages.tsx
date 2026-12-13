@@ -581,12 +581,14 @@ export function MastersWorkspace() {
           }}
           columns={[
             { key: "name", label: "Name" },
+            { key: "name_bn", label: "Bangla name" },
             { key: "housing_type", label: "Housing type" },
             { key: "capacity", label: "Capacity" },
             { key: "current_occupancy", label: "Occupancy" },
           ]}
           fields={[
             { name: "name", label: "Name", required: true },
+            { name: "name_bn", label: "Bangla name" },
             { name: "housing_type", label: "Housing type", required: true, defaultValue: "shed" },
             { name: "capacity", label: "Capacity", type: "number", required: true, defaultValue: "10" },
           ]}

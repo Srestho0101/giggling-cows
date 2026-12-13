@@ -332,6 +332,7 @@ export function DataWorkbench({
       onConfirm: async (reason) => {
         if (onDelete) {
           await onDelete(row, reason);
+          await loadRows();
           setNotice(
             mode === "reason"
               ? tr("Record voided.", "রেকর্ড বাতিল করা হয়েছে।")
@@ -339,13 +340,12 @@ export function DataWorkbench({
                 ? tr("Record archived.")
                 : tr("Record removed.", "রেকর্ড অপসারণ করা হয়েছে।")
           );
-          await loadRows();
           return;
         }
         if (deletePath) {
           await apiRequest(deletePath(row), { method: "DELETE" });
-          setNotice(tr("Record removed.", "রেকর্ড অপসারণ করা হয়েছে।"));
           await loadRows();
+          setNotice(tr("Record removed.", "রেকর্ড অপসারণ করা হয়েছে।"));
         }
       },
     });
@@ -363,8 +363,8 @@ export function DataWorkbench({
           method: "PATCH",
           body: lifecycle.archiveBody!(row),
         });
-        setNotice(tr("Record archived."));
         await loadRows();
+        setNotice(tr("Record archived."));
       },
     });
   }

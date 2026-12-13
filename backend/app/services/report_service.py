@@ -309,6 +309,14 @@ async def get_profitability_report(
     )
     total_invoiced = Decimal(str((await session.execute(net_inv_stmt)).scalar() or 0))
 
+    # Receivables are a point-in-time outstanding balance, not revenue less
+    # cash received within the selected profitability period. Keep this metric
+    # consistent with the Today dashboard and invoice list.
+    receivables_stmt = select(
+        func.coalesce(func.sum(SalesInvoice.total_amount - SalesInvoice.paid_amount), 0)
+    ).where(SalesInvoice.status.in_(["issued", "partially_paid"]))
+    uncollected = Decimal(str((await session.execute(receivables_stmt)).scalar() or 0))
+
     # Per-type gross breakdown (for informational split only)
     lines_stmt = (
         select(SalesInvoiceLine.item_type, func.coalesce(func.sum(SalesInvoiceLine.line_total), 0))
@@ -417,7 +425,6 @@ async def get_profitability_report(
     salary_paid = Decimal(str(costs_row.salary_paid or 0))
     mill_cost = Decimal(str(costs_row.mill_cost or 0))
 
-    uncollected = max(Decimal("0.00"), total_invoiced - cash_collected)
     total_costs = (
         cow_acq + feed_cost + gen_exp + health_and_breeding + salary_paid + mill_cost
     )
