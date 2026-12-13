@@ -230,9 +230,8 @@ async def list_milk_production_batches(
             (Decimal("0.00"), []),
         )
         batch_rows_list = rows_by_batch.get(batch.batch_id, [])
-        if not batch.is_void:
-            batch_rows_list = [row for row in batch_rows_list if not row.is_void]
-        batch_cow_ids = [row.cow_id for row in batch_rows_list]
+        effective_void = batch.is_void or bool(batch_rows_list and all(row.is_void for row in batch_rows_list))
+        batch_cow_ids = [row.cow_id for row in batch_rows_list if not row.is_void]
         cow_ids = list(dict.fromkeys([*batch_cow_ids, *legacy_cow_ids]))
         result.append(
             MilkProductionBatchRead(
@@ -242,8 +241,10 @@ async def list_milk_production_batches(
                 total_liters=batch.total_liters + legacy_total,
                 cow_ids=cow_ids,
                 cow_count=len(cow_ids),
-                is_void=batch.is_void,
-                void_reason=batch.void_reason,
+                is_void=effective_void,
+                void_reason=batch.void_reason or next(
+                    (row.void_reason for row in batch_rows_list if row.void_reason), None
+                ),
             )
         )
 
