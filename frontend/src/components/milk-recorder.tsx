@@ -516,10 +516,15 @@ export function MilkRecorder({ date, isReady }: { date: string; isReady: boolean
     setError("");
     setNotice("");
     try {
-      await apiRequest(apiRoutes.sales.milkRecord(voidTarget.milk_id), {
-        method: "PATCH",
-        body: { is_void: true, void_reason: voidReason.trim() },
+      await apiRequest(apiRoutes.sales.milkBatchesVoid, {
+        method: "POST",
+        body: {
+          production_date: voidTarget.production_date,
+          session: voidTarget.session,
+          void_reason: voidReason.trim(),
+        },
       });
+      await queryClient.invalidateQueries({ queryKey: ["milk-batches"] });
       await queryClient.invalidateQueries({ queryKey: ["milk-records"] });
       await queryClient.invalidateQueries({ queryKey: ["cow-milk"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
