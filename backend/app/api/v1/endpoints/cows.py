@@ -831,6 +831,21 @@ async def update_cow(
     elif "status" in update_dict:
         cow.is_archived = cow.status == "archived"
 
+    if cow.is_archived or cow.status == "archived":
+        active_pregnancies = (await db.execute(
+            select(Pregnancy).where(
+                Pregnancy.cow_id == cow.cow_id,
+                Pregnancy.is_archived == False,
+                Pregnancy.status.in_(["suspected", "confirmed"]),
+            )
+        )).scalars().all()
+        for preg in active_pregnancies:
+            before = capture_lifecycle_state(preg)
+            preg.status = "failed"
+            preg.ended_at = date.today()
+            preg.updated_by = current_user.id
+            record_lifecycle_changes(db, preg, before, current_user.id, current_user.email)
+
     record_lifecycle_changes(db, cow, lifecycle_before, current_user.id, current_user.email)
     cow.updated_by = current_user.id
 

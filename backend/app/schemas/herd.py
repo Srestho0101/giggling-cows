@@ -16,6 +16,7 @@ def _dhaka_today() -> date:
 # WAREHOUSE
 class WarehouseBase(BaseModel):
     name: str = Field(..., max_length=100)
+    name_bn: Optional[str] = Field(None, max_length=100)
     housing_type: str = Field("shed", max_length=50)
     capacity: int = Field(10, ge=1)
 
@@ -26,6 +27,7 @@ class WarehouseCreate(WarehouseBase):
 
 class WarehouseUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=100)
+    name_bn: Optional[str] = Field(None, max_length=100)
     housing_type: Optional[str] = Field(None, max_length=50)
     capacity: Optional[int] = Field(None, ge=1)
     is_archived: Optional[bool] = None

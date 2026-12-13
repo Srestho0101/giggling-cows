@@ -15,6 +15,7 @@ class Warehouse(Base, AuditMixin, ArchiveAuditMixin):
         Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
+    name_bn: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     housing_type: Mapped[str] = mapped_column(String(50), nullable=False, default="shed")
     capacity: Mapped[int] = mapped_column(nullable=False, default=10)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
