@@ -91,6 +91,15 @@ export function BreedingFormModal({
       setFormError(tr("Insemination date cannot be earlier than heat date.", "প্রজননের তারিখ হিট তারিখের আগে হতে পারবে না।"));
       return;
     }
+    const earliestBreedingDate = `${Number(today.slice(0, 4)) - 30}${today.slice(4)}`;
+    if (seedDate > today) {
+      setFormError(tr("Insemination date cannot be in the future.", "প্রজননের তারিখ ভবিষ্যতের হতে পারে না।"));
+      return;
+    }
+    if (seedDate < earliestBreedingDate) {
+      setFormError(tr("Insemination date must be within the last 30 years.", "প্রজননের তারিখ গত ৩০ বছরের মধ্যে হতে হবে।"));
+      return;
+    }
     if (sourceMode === "registry" && !sireRegistryId) {
       setFormError(tr("Please select a sire from the registry or switch to New AI semen.", "তালিকা থেকে একটি ষাঁড়/সিমেন বেছে নিন অথবা নতুন এআই সিমেন নির্বাচন করুন।"));
       return;
@@ -382,6 +391,19 @@ export function PregnancyCheckModal({
     const targetCowId = fixedCowId || cowId;
     if (!targetCowId) {
       setFormError(tr("Please select a cow.", "দয়া করে একটি গরু নির্বাচন করুন।"));
+      return;
+    }
+    if (reportDate > today) {
+      setFormError(tr("Pregnancy check date cannot be in the future.", "গর্ভধারণ পরীক্ষার তারিখ ভবিষ্যতের হতে পারে না।"));
+      return;
+    }
+    if (reportDate < `${Number(today.slice(0, 4)) - 30}${today.slice(4)}`) {
+      setFormError(tr("Pregnancy check date must be within the last 30 years.", "গর্ভধারণ পরীক্ষার তারিখ গত ৩০ বছরের মধ্যে হতে হবে।"));
+      return;
+    }
+    const selectedBreeding = cowBreedings.find((b) => b.breeding_id === breedingId);
+    if (selectedBreeding && reportDate < selectedBreeding.seed_date) {
+      setFormError(tr("Pregnancy check date cannot precede the insemination date.", "গর্ভধারণ পরীক্ষার তারিখ প্রজননের তারিখের আগে হতে পারে না।"));
       return;
     }
     if (

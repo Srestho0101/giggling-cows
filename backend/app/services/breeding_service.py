@@ -231,7 +231,10 @@ async def sync_check_to_pregnancy_episode(
                 latest_pending.outcome = "failed"
                 latest_pending.updated_by = user_id
                 report.breeding_id = latest_pending.breeding_id
-        if episode and episode.status == "suspected":
+        # A failed check is an explicit negative result, even after confirmation.
+        # Keep the episode for history, but remove it from every active pregnancy
+        # query by transitioning it to a terminal state.
+        if episode and episode.status in ("suspected", "confirmed"):
             episode.status = "failed"
             episode.ended_at = report.report_date
             episode.updated_by = user_id

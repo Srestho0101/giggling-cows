@@ -89,11 +89,17 @@ export function MilkRecordsWorkspace() {
   const cowsQuery = useQuery({
     queryKey: ["milk-workspace-cows"],
     queryFn: () => apiRequest<CowItem[]>(apiQuery(apiRoutes.herd.cows, { status: "active" })),
-    staleTime: 60_000,
+    // A cow can be sold from the invoice screen in another part of the app.
+    // Revalidate on navigation/focus so a cached active roster cannot linger.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 
   const cows = useMemo(
-    () => (cowsQuery.data ?? []).filter((cow) => cow.status === "active" && cow.sex !== "male"),
+    () =>
+      (cowsQuery.data ?? []).filter(
+        (cow) => cow.status === "active" && cow.sex !== "male"
+      ),
     [cowsQuery.data]
   );
 

@@ -99,6 +99,10 @@ export function BreedingWorkspaceView() {
   const pregnancies = useMemo(() => pregnanciesQuery.data ?? [], [pregnanciesQuery.data]);
   const sires = useMemo(() => siresQuery.data ?? [], [siresQuery.data]);
   const cows = cowsQuery.data ?? [];
+  const eligibleSires = useMemo(
+    () => sires.filter((s) => s.source_type !== "on_farm" || cows.some((c) => c.cow_id === s.cow_id && c.sex === "male" && c.status === "active")),
+    [sires, cows]
+  );
   const warehouses = warehousesQuery.data ?? [];
 
   const filteredBreedings = useMemo(
@@ -246,7 +250,7 @@ export function BreedingWorkspaceView() {
             { key: "queue", label: `${tr("Action queue", "করণীয় তালিকা")} (${integer(queueTotal)})` },
             { key: "breedings", label: `${tr("Breeding log", "প্রজনন লগ")} (${integer(breedings.length)})` },
             { key: "pregnancies", label: `${tr("Active pregnancies", "সক্রিয় গর্ভধারণ")} (${integer(activePregnancies.length)})` },
-            { key: "sires", label: `${tr("Sire registry", "ষাঁড় ও সিমেন তালিকা")} (${integer(sires.length)})` },
+            { key: "sires", label: `${tr("Sire registry", "ষাঁড় ও সিমেন তালিকা")} (${integer(eligibleSires.length)})` },
           ]}
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -521,7 +525,7 @@ export function BreedingWorkspaceView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {sires.map((s) => (
+                {eligibleSires.map((s) => (
                   <tr key={s.sire_id}>
                     <td className="py-2 pr-3 font-medium text-ink">
                       {s.cow_id ? (
@@ -556,7 +560,7 @@ export function BreedingWorkspaceView() {
         onNotice={setNotice}
         fixedCowId={breedingFixedCowId}
         cows={cows}
-        sires={sires}
+        sires={eligibleSires}
         initialRecord={editingBreeding}
       />
 

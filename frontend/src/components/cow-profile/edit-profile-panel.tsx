@@ -50,8 +50,12 @@ export function EditProfilePanel({
     notes: cow.notes ?? "",
   });
 
-  const femaleCows = cows.filter((item) => item.cow_id !== cow.cow_id && item.sex === "female");
-  const maleCows = cows.filter((item) => item.cow_id !== cow.cow_id && item.sex === "male");
+  const eligibleCows = cows.filter((item) => item.cow_id !== cow.cow_id && item.status === "active");
+  const femaleCows = eligibleCows.filter((item) => item.sex === "female");
+  const maleCows = eligibleCows.filter((item) => item.sex === "male");
+  const cowTypes = values.sex === "female"
+    ? ["Cow", "Heifer", "Heifer Calf"]
+    : ["Bull", "Bull Calf", "Ox"];
   const isBornOnFarm = values.acquisition_type === "born_on_farm";
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -158,12 +162,9 @@ export function EditProfilePanel({
             className={ui.select}
           >
             <option value="">{tr("None / unspecified", "নির্ধারিত নয়")}</option>
-            <option value="Bull Calf">{tr("Bull Calf")}</option>
-            <option value="Heifer Calf">{tr("Heifer Calf")}</option>
-            <option value="Bull">{tr("Bull")}</option>
-            <option value="Cow">{tr("Cow")}</option>
-            <option value="Heifer">{tr("Heifer")}</option>
-            <option value="Ox">{tr("Ox")}</option>
+            {cowTypes.map((type) => (
+              <option key={type} value={type}>{tr(type)}</option>
+            ))}
           </select>
         </label>
         {values.sex === "female" && (
