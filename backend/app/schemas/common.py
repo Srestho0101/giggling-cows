@@ -33,6 +33,17 @@ class SafeDataOperationEventRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class FeedingRecordChangeEventRead(BaseModel):
+    event_id: uuid.UUID
+    feeding_id: uuid.UUID
+    changes: dict
+    actor_id: Optional[uuid.UUID] = None
+    actor_email: Optional[str] = None
+    occurred_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class PaginatedResponse(BaseModel, Generic[T]):
     items: List[T]
     total: int

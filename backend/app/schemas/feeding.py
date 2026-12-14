@@ -62,6 +62,39 @@ class FeedTypeRead(FeedTypeBase, AuditBase):
     category_name: Optional[str] = None
 
 
+class RationRuleCreate(BaseModel):
+    weight_group_id: uuid.UUID
+    feed_type_id: uuid.UUID
+    daily_kg_per_cow: Decimal = Field(..., ge=0, max_digits=10, decimal_places=3)
+    extra_kg_per_milk_litre: Decimal = Field(Decimal("0"), ge=0, max_digits=10, decimal_places=3)
+    milk_threshold_litres: Decimal = Field(Decimal("0"), ge=0, max_digits=10, decimal_places=3)
+    stage: str = Field("all", pattern="^(all|lactating|dry|pregnant)$")
+
+
+class RationRuleRead(RationRuleCreate, AuditBase):
+    ration_rule_id: uuid.UUID
+
+
+class RationRuleUpdate(BaseModel):
+    daily_kg_per_cow: Optional[Decimal] = Field(None, ge=0, max_digits=10, decimal_places=3)
+    extra_kg_per_milk_litre: Optional[Decimal] = Field(None, ge=0, max_digits=10, decimal_places=3)
+    milk_threshold_litres: Optional[Decimal] = Field(None, ge=0, max_digits=10, decimal_places=3)
+    stage: Optional[str] = Field(None, pattern="^(all|lactating|dry|pregnant)$")
+
+
+class FeedingConfirmationItem(BaseModel):
+    feed_type_id: uuid.UUID
+    planned_kg: Decimal = Field(..., ge=0, max_digits=10, decimal_places=3)
+    actual_kg: Decimal = Field(..., ge=0, max_digits=10, decimal_places=3)
+
+
+class FeedingConfirmationCreate(BaseModel):
+    feeding_date: date
+    shift: str = Field(..., pattern="^(morning|evening|all_day)$")
+    items: list[FeedingConfirmationItem]
+    notes: Optional[str] = None
+
+
 # FEED STOCK ENTRY
 class FeedStockEntryBase(BaseModel):
     feed_type_id: uuid.UUID

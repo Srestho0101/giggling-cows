@@ -40,6 +40,17 @@ class Supplier(Base, AuditMixin, ArchiveAuditMixin):
     cows: Mapped[List["Cow"]] = relationship("Cow", back_populates="supplier")
 
 
+class CowWeightGroup(Base, AuditMixin, ArchiveAuditMixin):
+    __tablename__ = "cow_weight_groups"
+    weight_group_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name_en: Mapped[str] = mapped_column(String(100), nullable=False)
+    name_bn: Mapped[str] = mapped_column(String(100), nullable=False)
+    min_kg: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
+    max_kg: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    sort_order: Mapped[int] = mapped_column(nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
 class Cow(Base, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "cows"
 
@@ -81,6 +92,7 @@ class Cow(Base, AuditMixin, ArchiveAuditMixin):
         nullable=True,
     )
     birth_weight_kg: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
+    weight_group_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("cow_weight_groups.weight_group_id"), nullable=True)
     warehouse_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("warehouses.warehouse_id"), nullable=False
     )
@@ -115,6 +127,7 @@ class Cow(Base, AuditMixin, ArchiveAuditMixin):
     
     warehouse_history: Mapped[List["CowWarehouseHistory"]] = relationship("CowWarehouseHistory", back_populates="cow", cascade="save-update, merge")
     weight_records: Mapped[List["WeightRecord"]] = relationship("WeightRecord", back_populates="cow", cascade="save-update, merge")
+    weight_group: Mapped[Optional["CowWeightGroup"]] = relationship("CowWeightGroup")
 
 
 class CowWarehouseHistory(Base, AuditMixin):

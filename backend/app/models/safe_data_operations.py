@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import DateTime, String, Text, Uuid
+from sqlalchemy import DateTime, String, Text, Uuid, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -27,3 +27,16 @@ class SafeDataOperationEvent(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class FeedingRecordChangeEvent(Base):
+    """Append-only field-level history for corrections to feeding records."""
+
+    __tablename__ = "feeding_record_change_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    feeding_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
+    changes: Mapped[dict] = mapped_column(JSON, nullable=False)
+    actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    actor_email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)

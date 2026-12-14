@@ -3,14 +3,16 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.database import get_db
 from app.core.security import AuthUser, UserRole, get_current_user, require_roles
-from app.models.feeding import Expense, ExpenseCategory, FeedStockEntry, FeedType, FeedingRecord
-from app.models.herd import Cow, Warehouse
+from app.models.feeding import CowFeedAllocation, Expense, ExpenseCategory, FeedStockEntry, FeedType, FeedingLog, FeedingLogItem, FeedingRecord, RationRule
+from app.models.safe_data_operations import FeedingRecordChangeEvent
+from app.models.herd import Cow, CowWeightGroup, Warehouse
+from app.models.sales import MilkProduction
 from app.schemas.feeding import (
     ExpenseCategoryCreate,
     ExpenseCategoryRead,
@@ -27,10 +29,148 @@ from app.schemas.feeding import (
     FeedingRecordCreate,
     FeedingRecordRead,
     FeedingRecordUpdate,
+    RationRuleCreate,
+    RationRuleRead,
+    RationRuleUpdate,
+    FeedingConfirmationCreate,
 )
 from app.services.safe_data_operations import capture_lifecycle_state, record_lifecycle_changes
 
 router = APIRouter()
+
+
+@router.get("/daily-plan")
+async def get_daily_feeding_plan(
+    feeding_date: date = Query(default_factory=date.today),
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    counts_stmt = (
+        select(Cow.weight_group_id, func.count(Cow.cow_id))
+        .where(Cow.status == "active", Cow.is_archived == False)
+        .group_by(Cow.weight_group_id)
+    )
+    group_counts = dict((await db.execute(counts_stmt)).all())
+    unassigned = int(group_counts.pop(None, 0))
+    milk_stmt = (
+        select(Cow.weight_group_id, MilkProduction.cow_id, func.sum(MilkProduction.liters))
+        .join(MilkProduction, MilkProduction.cow_id == Cow.cow_id)
+        .where(Cow.status == "active", Cow.is_archived == False,
+               MilkProduction.production_date == feeding_date,
+               MilkProduction.is_archived == False, MilkProduction.is_void == False)
+        .group_by(Cow.weight_group_id, MilkProduction.cow_id)
+    )
+    milk_by_group = {}
+    for group_id, cow_id, liters in (await db.execute(milk_stmt)).all():
+        if group_id is not None:
+            milk_by_group.setdefault(group_id, []).append((cow_id, liters or Decimal("0")))
+    rules_stmt = select(RationRule, FeedType, CowWeightGroup).join(
+        FeedType, FeedType.feed_type_id == RationRule.feed_type_id
+    ).join(CowWeightGroup, CowWeightGroup.weight_group_id == RationRule.weight_group_id)
+    rules = (await db.execute(rules_stmt)).all()
+    items = {}
+    for rule, feed, group in rules:
+        count = int(group_counts.get(group.weight_group_id, 0))
+        milk_top_up = sum(
+            (rule.extra_kg_per_milk_litre * max(Decimal("0"), liters - rule.milk_threshold_litres)
+             for _, liters in milk_by_group.get(group.weight_group_id, [])),
+            Decimal("0"),
+        )
+        planned = rule.daily_kg_per_cow * count + milk_top_up
+        item = items.setdefault(feed.feed_type_id, {
+            "feed_type_id": feed.feed_type_id, "name": feed.name, "name_bn": feed.name_bn,
+            "stock_quantity": feed.stock_quantity, "planned_total_kg": Decimal("0"), "groups": [],
+        })
+        item["planned_total_kg"] += planned
+        item["groups"].append({"weight_group_id": group.weight_group_id, "name_en": group.name_en,
+                               "name_bn": group.name_bn, "cow_count": count, "base_planned_kg": rule.daily_kg_per_cow * count,
+                               "milk_top_up_kg": milk_top_up, "planned_kg": planned})
+    return {"feeding_date": feeding_date, "items": list(items.values()),
+            "active_cows_without_group": unassigned,
+            "warning": "Assign weight groups to all active cows before relying on these totals." if unassigned else None}
+                                                                                                                            
+
+@router.get("/ration-rules", response_model=List[RationRuleRead])
+async def list_ration_rules(db: AsyncSession = Depends(get_db), current_user: AuthUser = Depends(get_current_user)):
+    return list((await db.execute(select(RationRule).order_by(RationRule.weight_group_id, RationRule.feed_type_id))).scalars().all())
+
+
+@router.post("/ration-rules", response_model=RationRuleRead, status_code=status.HTTP_201_CREATED)
+async def create_ration_rule(data: RationRuleCreate, db: AsyncSession = Depends(get_db), current_user: AuthUser = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER]))):
+    if not await db.get(CowWeightGroup, data.weight_group_id):
+        raise HTTPException(status_code=404, detail="Weight group not found")
+    if not await db.get(FeedType, data.feed_type_id):
+        raise HTTPException(status_code=404, detail="Feed type not found")
+    rule = RationRule(**data.model_dump(), created_by=current_user.id, updated_by=current_user.id)
+    db.add(rule)
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="A ration rule already exists for this group and feed item")
+    await db.refresh(rule)
+    return rule
+
+
+@router.patch("/ration-rules/{rule_id}", response_model=RationRuleRead)
+async def update_ration_rule(rule_id: uuid.UUID, data: RationRuleUpdate, db: AsyncSession = Depends(get_db), current_user: AuthUser = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER]))):
+    rule = await db.get(RationRule, rule_id)
+    if not rule:
+        raise HTTPException(status_code=404, detail="Ration rule not found")
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(rule, field, value)
+    rule.updated_by = current_user.id
+    await db.commit()
+    await db.refresh(rule)
+    return rule
+
+
+@router.post("/daily-feeding/confirm", status_code=status.HTTP_201_CREATED)
+async def confirm_daily_feeding(data: FeedingConfirmationCreate, db: AsyncSession = Depends(get_db), current_user: AuthUser = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER, UserRole.DATA_ENTRY]))):
+    if data.feeding_date > date.today():
+        raise HTTPException(status_code=422, detail="Future-dated feeding is not allowed")
+    if not data.items:
+        raise HTTPException(status_code=422, detail="At least one feed item is required")
+    cows = list((await db.execute(select(Cow).where(Cow.status == "active", Cow.is_archived == False, Cow.weight_group_id.is_not(None)))).scalars().all())
+    if not cows:
+        raise HTTPException(status_code=422, detail="No active cows with assigned weight groups")
+    log = FeedingLog(feeding_date=data.feeding_date, shift=data.shift, notes=data.notes, created_by=current_user.id, updated_by=current_user.id)
+    db.add(log)
+    await db.flush()
+    results = []
+    for entry in data.items:
+        feed = await db.get(FeedType, entry.feed_type_id, with_for_update=True)
+        if not feed:
+            raise HTTPException(status_code=404, detail="Feed type not found")
+        unit_cost = feed.unit_cost or Decimal("0")
+        total_cost = (entry.actual_kg * unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        rule_rows = (await db.execute(select(RationRule).where(RationRule.feed_type_id == feed.feed_type_id))).scalars().all()
+        ration = {str(r.weight_group_id): str(r.daily_kg_per_cow) for r in rule_rows}
+        log_item = FeedingLogItem(feeding_log_id=log.feeding_log_id, feed_type_id=feed.feed_type_id,
+            planned_kg=entry.planned_kg, actual_kg=entry.actual_kg, unit_cost_snapshot=unit_cost,
+            total_cost=total_cost, ration_snapshot=ration)
+        db.add(log_item)
+        await db.flush()
+        weights = {}
+        cow_weights = {}
+        for cow in cows:
+            latest = (await db.execute(select(WeightRecord).where(WeightRecord.cow_id == cow.cow_id, WeightRecord.is_archived == False).order_by(WeightRecord.weigh_date.desc(), WeightRecord.created_at.desc()).limit(1))).scalar_one_or_none()
+            target = Decimal(ration.get(str(cow.weight_group_id), "0"))
+            weights[cow.cow_id] = target * (latest.weight_kg if latest else Decimal("1"))
+            cow_weights[cow.cow_id] = latest.weight_kg if latest else None
+        total_weight = sum(weights.values(), Decimal("0"))
+        if total_weight > 0:
+            for cow in cows:
+                kg = entry.actual_kg * weights[cow.cow_id] / total_weight
+                if kg <= 0: continue
+                db.add(CowFeedAllocation(feeding_log_item_id=log_item.feeding_log_item_id, cow_id=cow.cow_id,
+                    weight_group_snapshot=cow.weight_group_id, cow_weight_snapshot=cow_weights[cow.cow_id],
+                    allocated_kg=kg, unit_cost_snapshot=unit_cost,
+                    allocated_cost=(kg * unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)))
+        feed.stock_quantity = (feed.stock_quantity or Decimal("0")) - entry.actual_kg
+        results.append({"feed_type_id": feed.feed_type_id, "stock_below_zero": feed.stock_quantity < 0, "consumed_cost": total_cost})
+    await db.commit()
+    return {"feeding_log_id": log.feeding_log_id, "feeding_date": log.feeding_date, "shift": log.shift, "items": results}
 
 
 # ---------------------- EXPENSE CATEGORIES ----------------------
@@ -291,6 +431,15 @@ async def update_feeding_record(
         raise HTTPException(status_code=404, detail="Feeding record not found")
 
     lifecycle_before = capture_lifecycle_state(rec)
+    before_values = {
+        "feed_type_id": rec.feed_type_id,
+        "cow_id": rec.cow_id,
+        "feeding_date": rec.feeding_date,
+        "quantity": rec.quantity,
+        "cost": rec.cost,
+        "notes": rec.notes,
+        "is_archived": rec.is_archived,
+    }
     old_feed_type_id = rec.feed_type_id
     old_qty = rec.quantity
     old_archived = rec.is_archived
@@ -326,6 +475,21 @@ async def update_feeding_record(
 
     record_lifecycle_changes(db, rec, lifecycle_before, current_user.id, current_user.email)
     rec.updated_by = current_user.id
+    changes = {}
+    for field, old_value in before_values.items():
+        new_value = getattr(rec, field)
+        if old_value != new_value:
+            changes[field] = {
+                "old": old_value.isoformat() if hasattr(old_value, "isoformat") else str(old_value) if isinstance(old_value, Decimal) else str(old_value) if isinstance(old_value, uuid.UUID) else old_value,
+                "new": new_value.isoformat() if hasattr(new_value, "isoformat") else str(new_value) if isinstance(new_value, Decimal) else str(new_value) if isinstance(new_value, uuid.UUID) else new_value,
+            }
+    if changes:
+        db.add(FeedingRecordChangeEvent(
+            feeding_id=rec.feeding_id,
+            changes=changes,
+            actor_id=current_user.id,
+            actor_email=current_user.email,
+        ))
     await db.commit()
     await db.refresh(rec)
 

@@ -11,7 +11,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.core.database import get_db
 from app.core.security import AuthUser, UserRole, get_current_user, require_roles
 from app.models.health import BreedingRecord, CalvingEvent, Pregnancy, Sire
-from app.models.herd import Cow, CowWarehouseHistory, Supplier, Warehouse, WeightRecord
+from app.models.herd import Cow, CowWeightGroup, CowWarehouseHistory, Supplier, Warehouse, WeightRecord
 from app.models.sales import Customer, SalesInvoice, SalesInvoiceLine
 from app.schemas.herd import (
     CowCreate,
@@ -24,6 +24,7 @@ from app.schemas.herd import (
     CowReproductiveSummaryRead,
     CowSaleRecordRead,
     CowUpdate,
+    CowWeightGroupRead,
     CowWarehouseHistoryCreate,
     CowWarehouseHistoryRead,
     SupplierCreate,
@@ -56,6 +57,29 @@ ALLOWED_IMAGE_TYPES = {
     "image/gif": ".gif",
 }
 MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+async def weight_group_for(db: AsyncSession, weight: Decimal) -> CowWeightGroup:
+    stmt = select(CowWeightGroup).where(
+        CowWeightGroup.is_active == True,
+        CowWeightGroup.is_archived == False,
+        CowWeightGroup.min_kg <= weight,
+        or_(CowWeightGroup.max_kg.is_(None), CowWeightGroup.max_kg > weight),
+    )
+    group = (await db.execute(stmt)).scalar_one_or_none()
+    if not group:
+        raise HTTPException(status_code=422, detail="No active weight group matches this weight.")
+    return group
+
+
+@router.get("/cow-weight-groups", response_model=List[CowWeightGroupRead])
+async def list_cow_weight_groups(
+    db: AsyncSession = Depends(get_db), current_user: AuthUser = Depends(get_current_user)
+):
+    stmt = select(CowWeightGroup).where(
+        CowWeightGroup.is_active == True, CowWeightGroup.is_archived == False
+    ).order_by(CowWeightGroup.sort_order)
+    return list((await db.execute(stmt)).scalars().all())
 
 
 # ---------------------- WAREHOUSES ----------------------
@@ -279,6 +303,7 @@ async def get_cow_detail(
     stmt = (
         select(Cow)
         .options(
+            selectinload(Cow.weight_group),
             selectinload(Cow.warehouse),
             selectinload(Cow.supplier),
             selectinload(Cow.dam),
@@ -297,6 +322,8 @@ async def get_cow_detail(
     detail.supplier_name = cow.supplier.name if cow.supplier else None
     detail.dam_tag = cow.dam.current_tag_number if cow.dam else None
     detail.sire_tag = cow.sire.current_tag_number if cow.sire else None
+    detail.weight_group_name_en = cow.weight_group.name_en if cow.weight_group else None
+    detail.weight_group_name_bn = cow.weight_group.name_bn if cow.weight_group else None
 
     active_weights = [w for w in cow.weight_records if not w.is_archived]
     if active_weights:

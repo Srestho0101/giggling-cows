@@ -178,6 +178,7 @@ class CowBase(BaseModel):
     origin_calving_id: Optional[uuid.UUID] = None
     birth_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
     initial_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
+    weight_group_id: Optional[uuid.UUID] = None
     warehouse_id: uuid.UUID
     status: str = Field("active", pattern="^(active|sold|deceased|archived)$")
     gives_milk: Optional[bool] = None
@@ -221,6 +222,7 @@ class CowCreate(CowBase):
 
 
 class CowUpdate(BaseModel):
+    weight_group_id: Optional[uuid.UUID] = None
     current_tag_number: Optional[str] = Field(None, max_length=50)
     sex: Optional[str] = Field(None, pattern="^(male|female)$")
     category: Optional[str] = Field(None, max_length=50)
@@ -264,7 +266,20 @@ class CowRead(CowBase, AuditBase):
     age: Optional[str] = None
     age_group: Optional[str] = None
     latest_weight_kg: Optional[Decimal] = None
+    weight_group_id: Optional[uuid.UUID] = None
+    weight_group_name_en: Optional[str] = None
+    weight_group_name_bn: Optional[str] = None
     days_on_farm: Optional[int] = None
+
+
+class CowWeightGroupRead(BaseModel):
+    weight_group_id: uuid.UUID
+    name_en: str
+    name_bn: str
+    min_kg: Decimal
+    max_kg: Optional[Decimal] = None
+    sort_order: int
+    model_config = ConfigDict(from_attributes=True)
 
     @model_validator(mode="after")
     def calculate_derived_fields(self) -> "CowRead":

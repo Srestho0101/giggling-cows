@@ -1,11 +1,11 @@
 from app.core.database import Base
-from app.models.herd import Cow, CowWarehouseHistory, Supplier, Warehouse, WeightRecord
+from app.models.herd import Cow, CowWeightGroup, CowWarehouseHistory, Supplier, Warehouse, WeightRecord
 from app.models.evaluation import MarketPrice, PurchaseEvaluation
-from app.models.feeding import Expense, ExpenseCategory, FeedStockEntry, FeedType, FeedingRecord
+from app.models.feeding import CowFeedAllocation, Expense, ExpenseCategory, FeedStockEntry, FeedStockMovement, FeedType, FeedingLog, FeedingLogItem, FeedingRecord, RationRule
 from app.models.labor import MillCharge, SalaryPayment, Worker, WorkerAdvance, WorkerAttendance
 from app.models.health import BreedingRecord, CalvingEvent, HealthRecord, Pregnancy, PregnancyReport, Sire
 from app.models.sales import Customer, MilkProduction, MilkProductionBatch, SalePayment, SalesInvoice, SalesInvoiceLine
-from app.models.safe_data_operations import SafeDataOperationEvent
+from app.models.safe_data_operations import FeedingRecordChangeEvent, SafeDataOperationEvent
 from app.models.simple_cow import SimpleCow
 
 __all__ = [
@@ -13,6 +13,7 @@ __all__ = [
     "Warehouse",
     "Supplier",
     "Cow",
+    "CowWeightGroup",
     "CowWarehouseHistory",
     "WeightRecord",
     "MarketPrice",
@@ -21,6 +22,11 @@ __all__ = [
     "FeedType",
     "FeedStockEntry",
     "FeedingRecord",
+    "RationRule",
+    "FeedingLog",
+    "FeedingLogItem",
+    "CowFeedAllocation",
+    "FeedStockMovement",
     "Expense",
     "Worker",
     "WorkerAttendance",
@@ -40,5 +46,6 @@ __all__ = [
     "SalesInvoiceLine",
     "SalePayment",
     "SafeDataOperationEvent",
+    "FeedingRecordChangeEvent",
     "SimpleCow",
 ]
