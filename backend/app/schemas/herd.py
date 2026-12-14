@@ -66,6 +66,7 @@ class SupplierRead(SupplierBase, AuditBase):
 class WeightRecordBase(BaseModel):
     weigh_date: date
     weight_kg: Decimal = Field(..., gt=0, max_digits=8, decimal_places=2)
+    source: str = Field("estimate", pattern="^(scale|tape|estimate)$")
 
 
 class WeightRecordCreate(WeightRecordBase):
@@ -79,6 +80,7 @@ class WeightRecordCreate(WeightRecordBase):
 class WeightRecordUpdate(BaseModel):
     weigh_date: Optional[date] = None
     weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
+    source: Optional[str] = Field(None, pattern="^(scale|tape|estimate)$")
     is_archived: Optional[bool] = None
 
     @model_validator(mode="after")
@@ -178,6 +180,8 @@ class CowBase(BaseModel):
     origin_calving_id: Optional[uuid.UUID] = None
     birth_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
     initial_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
+    initial_weight_source: str = Field("estimate", pattern="^(scale|tape|estimate)$")
+    weight_group_id: Optional[uuid.UUID] = None
     warehouse_id: uuid.UUID
     status: str = Field("active", pattern="^(active|sold|deceased|archived)$")
     gives_milk: Optional[bool] = None
@@ -221,6 +225,7 @@ class CowCreate(CowBase):
 
 
 class CowUpdate(BaseModel):
+    weight_group_id: Optional[uuid.UUID] = None
     current_tag_number: Optional[str] = Field(None, max_length=50)
     sex: Optional[str] = Field(None, pattern="^(male|female)$")
     category: Optional[str] = Field(None, max_length=50)
@@ -264,7 +269,23 @@ class CowRead(CowBase, AuditBase):
     age: Optional[str] = None
     age_group: Optional[str] = None
     latest_weight_kg: Optional[Decimal] = None
+    latest_weight_date: Optional[date] = None
+    latest_weight_source: Optional[str] = None
+    weight_is_stale: bool = False
+    weight_group_id: Optional[uuid.UUID] = None
+    weight_group_name_en: Optional[str] = None
+    weight_group_name_bn: Optional[str] = None
     days_on_farm: Optional[int] = None
+
+
+class CowWeightGroupRead(BaseModel):
+    weight_group_id: uuid.UUID
+    name_en: str
+    name_bn: str
+    min_kg: Decimal
+    max_kg: Optional[Decimal] = None
+    sort_order: int
+    model_config = ConfigDict(from_attributes=True)
 
     @model_validator(mode="after")
     def calculate_derived_fields(self) -> "CowRead":

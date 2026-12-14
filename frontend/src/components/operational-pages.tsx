@@ -9,6 +9,7 @@ import { apiRequest, apiRoutes, apiQuery } from "@/lib/api";
 import { MilkRecordsWorkspace } from "@/components/milk-records-workspace";
 import { SalesInvoicesManager } from "@/components/sales-invoices-manager";
 import { BreedingWorkspaceView } from "@/components/breeding/breeding-workspace";
+import { RationRulesManager } from "@/components/ration-rules-manager";
 import { useI18n } from "@/lib/i18n";
 
 const cowColumns: TableColumn[] = [
@@ -28,6 +29,10 @@ const cowColumns: TableColumn[] = [
   { key: "warehouse_name", label: "Shed" },
   { key: "status", label: "Status" },
   { key: "latest_weight_kg", label: "Latest kg" },
+  { key: "weight_group_name_en", label: "Weight group" },
+  { key: "latest_weight_date", label: "Weighed on" },
+  { key: "latest_weight_source", label: "Weight source" },
+  { key: "weight_is_stale", label: "Weight stale (>60 days)" },
 ];
 
 const cowFields: FormField[] = [
@@ -99,7 +104,9 @@ const cowFields: FormField[] = [
   },
   { name: "color", label: "Color", placeholder: "e.g. Black & white, Red" },
   { name: "marking", label: "Marking", placeholder: "e.g. White star on forehead" },
+  { name: "weight_group_id", label: "Weight group", type: "select", sourcePath: "/herd/cow-weight-groups", sourceValue: "weight_group_id", sourceLabel: "name_en", requiredOnCreate: true },
   { name: "initial_weight_kg", label: "Initial weight (kg)", type: "number", min: "0.1", step: "0.1", createOnly: true },
+  { name: "initial_weight_source", label: "Initial weight source", type: "select", createOnly: true, options: [{ value: "estimate", label: "Estimate" }, { value: "scale", label: "Scale" }, { value: "tape", label: "Tape" }] },
   { name: "birth_date", label: "Birth date", type: "date" },
   {
     name: "acquisition_type",
@@ -975,6 +982,12 @@ export function ExpensesWorkspace() {
   const [end, setEnd] = useState("");
   const [expenses, setExpenses] = useState<Record<string, unknown>[]>([]);
   const [feedingRows, setFeedingRows] = useState<Record<string, unknown>[]>([]);
+  const [planDate, setPlanDate] = useState(today());
+  const [feedingShift, setFeedingShift] = useState("morning");
+  const [actualByFeed, setActualByFeed] = useState<Record<string, string>>({});
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmNotice, setConfirmNotice] = useState("");
+  const [confirmError, setConfirmError] = useState("");
 
   // Restock modal state
   const [restockTarget, setRestockTarget] = useState<FeedTypeRow | null>(null);
@@ -987,7 +1000,7 @@ export function ExpensesWorkspace() {
   const [restockNotice, setRestockNotice] = useState("");
 
   const total = expenses.reduce((sum, item) => sum + Number(item.amount ?? 0), 0);
-  const feedTotalCost = feedingRows.reduce((sum, item) => sum + Number(item.cost ?? 0), 0);
+  const legacyFeedTotalCost = feedingRows.reduce((sum, item) => sum + Number(item.cost ?? 0), 0);
 
   const milkStatsQuery = useQuery({
     queryKey: ["expenses-feed-milk-ratio", start, end],
@@ -1006,6 +1019,20 @@ export function ExpensesWorkspace() {
     (sum, item) => sum + Number(item.liters ?? 0),
     0
   );
+  const consumptionSummaryQuery = useQuery({
+    queryKey: ["feed-consumption-summary", start, end],
+    queryFn: () => apiRequest<{ consumed_cost: number; feed_purchases_cash: number; estimated_cost_by_group: Array<{ weight_group_id: string; allocated_cost: number }> }>(
+      apiQuery("/feeding/consumption-summary", { start_date: start, end_date: end })
+    ),
+    enabled: tab === "feeding" && Boolean(start) && Boolean(end),
+    staleTime: 30_000,
+  });
+  const weightGroupsQuery = useQuery({
+    queryKey: ["cow-weight-groups"],
+    queryFn: () => apiRequest<Array<{ weight_group_id: string; name_en: string; name_bn: string }>>("/herd/cow-weight-groups"),
+    enabled: tab === "feeding",
+  });
+  const feedTotalCost = consumptionSummaryQuery.data?.consumed_cost ?? legacyFeedTotalCost;
   const feedCostPerLiter = totalMilkLiters > 0 ? feedTotalCost / totalMilkLiters : null;
 
   const feedTypesQuery = useQuery({
@@ -1014,6 +1041,61 @@ export function ExpensesWorkspace() {
     enabled: tab === "inventory",
     staleTime: 30_000,
   });
+
+  type DailyPlan = { feeding_date: string; active_cows_without_group: number; warning?: string | null; items: Array<{
+    feed_type_id: string; name: string; name_bn: string; stock_quantity: number | string;
+    planned_total_kg: number | string; groups: Array<{ name_en: string; name_bn: string; cow_count: number; planned_kg: number | string }>;
+  }> };
+  const dailyPlanQuery = useQuery({
+    queryKey: ["daily-feeding-plan", planDate, feedingShift],
+    queryFn: () => apiRequest<DailyPlan>(apiQuery("/feeding/daily-plan", { feeding_date: planDate, shift: feedingShift })),
+    enabled: tab === "feeding",
+    staleTime: 30_000,
+  });
+  useEffect(() => {
+    if (dailyPlanQuery.data) {
+      setActualByFeed((previous) => Object.fromEntries(dailyPlanQuery.data.items.map((item) => [
+        item.feed_type_id, previous[item.feed_type_id] ?? String(item.planned_total_kg),
+      ])));
+    }
+  }, [dailyPlanQuery.data]);
+
+  async function confirmDailyFeeding(asPlanned = false) {
+    const plan = dailyPlanQuery.data;
+    if (!plan) return;
+    setConfirmBusy(true);
+    setConfirmNotice("");
+    setConfirmError("");
+    try {
+      const result = await apiRequest<{ duplicate_shift_warning: boolean; items: Array<{ stock_below_zero: boolean; cost_source: string }> }>("/feeding/daily-feeding/confirm", {
+        method: "POST",
+        body: {
+          feeding_date: planDate,
+          shift: feedingShift,
+          items: plan.items.map((item) => ({
+            feed_type_id: item.feed_type_id,
+            planned_kg: Number(item.planned_total_kg),
+            actual_kg: asPlanned ? Number(item.planned_total_kg) : Number(actualByFeed[item.feed_type_id] ?? item.planned_total_kg),
+          })),
+        },
+      });
+      const warnings = [
+        result.duplicate_shift_warning ? tr("A feeding log already exists for this date and shift.", "এই তারিখ ও শিফটের জন্য একটি খাদ্য লগ আছে।") : "",
+        result.items.some((item) => item.stock_below_zero) ? tr("Stock is below zero; fallback cost was used.", "মজুদ ঋণাত্মক; বিকল্প খরচ ব্যবহার হয়েছে।") : "",
+      ].filter(Boolean).join(" ");
+      setConfirmNotice(tr("Feeding confirmed.", "খাদ্য নিশ্চিত হয়েছে.") + (warnings ? ` ${warnings}` : ""));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["daily-feeding-plan", planDate, feedingShift] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-inventory-types"] }),
+        queryClient.invalidateQueries({ queryKey: ["data-workbench", apiRoutes.feeding.records] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-consumption-summary"] }),
+      ]);
+    } catch (cause) {
+      setConfirmError(messageFor(cause));
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
 
   const query = new URLSearchParams(
     Object.entries({
@@ -1061,6 +1143,7 @@ export function ExpensesWorkspace() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["feed-inventory-types"] }),
         queryClient.invalidateQueries({ queryKey: ["data-workbench", apiRoutes.feeding.stockEntries] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-consumption-summary"] }),
       ]);
     } catch (cause) {
       setRestockError(messageFor(cause));
@@ -1182,7 +1265,44 @@ export function ExpensesWorkspace() {
 
       {tab === "feeding" && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <RationRulesManager />
+          <section className="rounded-[8px] border border-line bg-surface p-4 space-y-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-[12px] font-medium text-ink">
+                <span className="mb-1 block">{tr("Feeding date", "খাদ্য প্রদানের তারিখ")}</span>
+                <DateInput value={planDate} onChange={setPlanDate} />
+              </label>
+              <label className="text-[12px] font-medium text-ink">
+                <span className="mb-1 block">{tr("Shift", "শিফট")}</span>
+                <select className="h-10 rounded-[6px] border border-line bg-white px-3 text-[13px]" value={feedingShift} onChange={(event) => setFeedingShift(event.target.value)}>
+                  <option value="morning">{tr("Morning", "সকাল")}</option>
+                  <option value="evening">{tr("Evening", "সন্ধ্যা")}</option>
+                  <option value="all_day">{tr("All day", "সারাদিন")}</option>
+                </select>
+              </label>
+              <div className="text-[12px] text-muted">{tr("Suggested quantity uses active cows, their weight groups, and recorded milk for this date.", "সক্রিয় গরু, ওজনের দল এবং এই তারিখের দুধের রেকর্ড থেকে পরিমাণ নির্ধারিত হয়।")}</div>
+            </div>
+            {confirmNotice ? <Notice tone="success">{confirmNotice}</Notice> : null}
+            {confirmError ? <Notice>{confirmError}</Notice> : null}
+            {dailyPlanQuery.data?.warning ? <Notice>{dailyPlanQuery.data.warning}</Notice> : null}
+            {dailyPlanQuery.isLoading ? <p className="py-4 text-center text-[13px] text-muted">{tr("Loading feeding plan…", "খাদ্য পরিকল্পনা লোড হচ্ছে…")}</p> : null}
+            {dailyPlanQuery.data && dailyPlanQuery.data.items.length === 0 ? <p className="py-4 text-[13px] text-muted">{tr("No ration rules are configured for this date.", "এই তারিখের জন্য কোনো খাদ্য নিয়ম সেট করা নেই।")}</p> : null}
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {(dailyPlanQuery.data?.items ?? []).map((item) => (
+                <article key={item.feed_type_id} className="rounded-[7px] border border-line bg-subtle p-3.5 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div><h3 className="font-semibold text-ink">{lang === "bn" ? item.name_bn : item.name}</h3><p className="text-[11px] text-muted">{tr("In stock", "মজুদ")}: {num(item.stock_quantity)} kg · {tr("Plan", "পরিকল্পনা")}: {num(item.planned_total_kg)} kg</p></div>
+                    {Number(item.stock_quantity) < Number(item.planned_total_kg) ? <Badge tone="warn">{tr("Low stock", "কম মজুদ")}</Badge> : null}
+                  </div>
+                  <label className="block text-[12px] font-medium text-ink"><span className="mb-1 block">{tr("Actual fed (kg)", "প্রকৃত খাদ্য (কেজি)")}</span><input type="number" min="0" step="0.001" inputMode="decimal" className="h-12 w-full rounded-[6px] border border-line bg-white px-3 text-[18px]" value={actualByFeed[item.feed_type_id] ?? String(item.planned_total_kg)} onChange={(event) => setActualByFeed((current) => ({ ...current, [item.feed_type_id]: event.target.value }))} /></label>
+                  <details className="text-[11px] text-muted"><summary className="cursor-pointer">{tr("Group plan", "দলভিত্তিক পরিকল্পনা")}</summary><ul className="mt-2 space-y-1">{item.groups.map((group) => <li key={group.name_en}>{lang === "bn" ? group.name_bn : group.name_en}: {group.cow_count} · {num(group.planned_kg)} kg</li>)}</ul></details>
+                </article>
+              ))}
+            </div>
+            {(dailyPlanQuery.data?.items.length ?? 0) > 0 ? <div className="flex flex-wrap gap-2"><button type="button" className={btn("primary", "md")} disabled={confirmBusy || Boolean(dailyPlanQuery.data?.active_cows_without_group)} onClick={() => void confirmDailyFeeding(true)}>{confirmBusy ? tr("Saving…", "সংরক্ষণ হচ্ছে…") : tr("Confirm all as planned", "পরিকল্পনা অনুযায়ী নিশ্চিত করুন")}</button><button type="button" className={btn("secondary", "md")} disabled={confirmBusy || Boolean(dailyPlanQuery.data?.active_cows_without_group)} onClick={() => void confirmDailyFeeding(false)}>{tr("Confirm actual quantities", "প্রকৃত পরিমাণ নিশ্চিত করুন")}</button></div> : null}
+          </section>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <label className="text-[12px] font-medium text-ink">
               <span className="block mb-1">{tr("From")}</span>
               <DateInput value={start} onChange={setStart} />
@@ -1200,7 +1320,9 @@ export function ExpensesWorkspace() {
               value={feedCostPerLiter !== null ? `${money(feedCostPerLiter)}/L` : "—"}
               subtext={`${num(totalMilkLiters)} L ${tr("milk produced", "দুধ উৎপাদন")}`}
             />
+            <StatTile label={tr("Feed purchases (cash)", "খাদ্য ক্রয় (নগদ)")} value={money(consumptionSummaryQuery.data?.feed_purchases_cash ?? 0)} />
           </div>
+          {consumptionSummaryQuery.data?.estimated_cost_by_group.length ? <section className="rounded-[8px] border border-line bg-surface p-3"><h3 className="mb-2 text-[12px] font-semibold text-ink">{tr("Estimated feed cost by weight group", "ওজনের দল অনুযায়ী আনুমানিক খাদ্য খরচ")}</h3><div className="flex flex-wrap gap-2">{consumptionSummaryQuery.data.estimated_cost_by_group.map((group) => { const match = weightGroupsQuery.data?.find((item) => item.weight_group_id === group.weight_group_id); return <Badge key={group.weight_group_id} tone="neutral">{match ? (lang === "bn" ? match.name_bn : match.name_en) : tr("Group")}: {money(group.allocated_cost)}</Badge>; })}</div></section> : null}
 
           <DataWorkbench
             title="Daily Feeding Log"

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.health import BreedingRecord, HealthRecord, Pregnancy, PregnancyReport
 from app.models.evaluation import PurchaseEvaluation
-from app.models.feeding import Expense, FeedingRecord
+from app.models.feeding import Expense, FeedStockEntry, FeedingLog, FeedingLogItem, FeedingRecord
 from app.models.herd import Cow, Warehouse
 from app.models.labor import MillCharge, SalaryPayment
 from app.models.sales import MilkProduction, SalePayment, SalesInvoice, SalesInvoiceLine
@@ -128,6 +128,11 @@ async def get_dashboard_overview(session: AsyncSession) -> DashboardOverviewResp
         .label("mill_exp"),
     )
     scalars = (await session.execute(scalars_stmt)).first()
+    daily_log_feed_exp = Decimal(str((await session.execute(
+        select(func.coalesce(func.sum(FeedingLogItem.total_cost), 0))
+        .join(FeedingLog, FeedingLog.feeding_log_id == FeedingLogItem.feeding_log_id)
+        .where(FeedingLog.feeding_date >= month_start, FeedingLog.feeding_date <= today)
+    )).scalar_one() or 0))
 
     total_cows = scalars.total_cows or 0
     active_cows = scalars.active_cows or 0
@@ -139,7 +144,7 @@ async def get_dashboard_overview(session: AsyncSession) -> DashboardOverviewResp
     month_inv = Decimal(str(scalars.month_inv or 0))
     month_cash = Decimal(str(scalars.month_cash or 0))
     total_receivables = Decimal(str(scalars.total_receivables or 0))
-    feed_exp = Decimal(str(scalars.feed_exp or 0))
+    feed_exp = Decimal(str(scalars.feed_exp or 0)) + daily_log_feed_exp
     gen_exp = Decimal(str(scalars.gen_exp or 0))
     health_exp = Decimal(str(scalars.health_exp or 0))
     salary_exp = Decimal(str(scalars.salary_exp or 0))
@@ -415,9 +420,21 @@ async def get_profitability_report(
     )
     costs_row = (await session.execute(costs_stmt)).first()
 
+    daily_log_feed_cost = Decimal(str((await session.execute(
+        select(func.coalesce(func.sum(FeedingLogItem.total_cost), 0))
+        .join(FeedingLog, FeedingLog.feeding_log_id == FeedingLogItem.feeding_log_id)
+        .where(FeedingLog.feeding_date >= start_date, FeedingLog.feeding_date <= end_date)
+    )).scalar_one() or 0))
+    feed_purchases_cash = Decimal(str((await session.execute(
+        select(func.coalesce(func.sum(FeedStockEntry.total_cost), 0)).where(
+            FeedStockEntry.entry_date >= start_date, FeedStockEntry.entry_date <= end_date,
+            FeedStockEntry.is_archived == False,
+        )
+    )).scalar_one() or 0))
+
     cash_collected = Decimal(str(costs_row.cash_collected or 0))
     cow_acq = Decimal(str(costs_row.cow_acq or 0))
-    feed_cost = Decimal(str(costs_row.feed_cost or 0))
+    feed_cost = Decimal(str(costs_row.feed_cost or 0)) + daily_log_feed_cost
     gen_exp = Decimal(str(costs_row.gen_exp or 0))
     health_cost = Decimal(str(costs_row.health_cost or 0))
     breeding_cost = Decimal(str(costs_row.breeding_cost or 0))
@@ -448,6 +465,7 @@ async def get_profitability_report(
         receivables_uncollected=uncollected,
         cow_acquisition_cost=cow_acq,
         feed_consumption_cost=feed_cost,
+        feed_purchases_cash=feed_purchases_cash,
         general_expenses=gen_exp,
         health_and_breeding_cost=health_and_breeding,
         labor_salary_paid=salary_paid,
