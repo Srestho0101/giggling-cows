@@ -108,6 +108,11 @@ class FeedStockEntryCreate(FeedStockEntryBase):
     pass
 
 
+class FeedStockAdjustmentCreate(BaseModel):
+    quantity_delta_kg: Decimal = Field(..., ne=0, max_digits=10, decimal_places=3)
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
 class FeedStockEntryUpdate(BaseModel):
     is_archived: Optional[bool] = None
     notes: Optional[str] = None

@@ -51,6 +51,7 @@ class ProfitabilityReport(BaseModel):
     # Cost breakdown
     cow_acquisition_cost: Decimal
     feed_consumption_cost: Decimal
+    feed_purchases_cash: Decimal = Decimal("0.00")
     general_expenses: Decimal
     health_and_breeding_cost: Decimal
     labor_salary_paid: Decimal

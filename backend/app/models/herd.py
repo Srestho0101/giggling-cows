@@ -162,6 +162,7 @@ class WeightRecord(Base, AuditMixin, ArchiveAuditMixin):
     )
     weigh_date: Mapped[date] = mapped_column(Date, nullable=False)
     weight_kg: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="estimate", server_default="estimate")
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     # Relationships

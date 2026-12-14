@@ -71,6 +71,7 @@ async def export_profitability_csv(
     writer.writerow(["COST ITEM", "AMOUNT (BDT)"])
     writer.writerow(["Cow Acquisition Cost", f"{report.cow_acquisition_cost:.2f}"])
     writer.writerow(["Feed Consumption Cost", f"{report.feed_consumption_cost:.2f}"])
+    writer.writerow(["Feed Purchases (Cash, separate)", f"{report.feed_purchases_cash:.2f}"])
     writer.writerow(["General Non-Animal Expenses", f"{report.general_expenses:.2f}"])
     writer.writerow(["Health & Breeding Cost", f"{report.health_and_breeding_cost:.2f}"])
     writer.writerow(["Labor Salary Paid", f"{report.labor_salary_paid:.2f}"])

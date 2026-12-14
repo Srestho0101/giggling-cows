@@ -47,6 +47,7 @@ type Profitability = {
   receivables_uncollected: number;
   cow_acquisition_cost: number;
   feed_consumption_cost: number;
+  feed_purchases_cash: number;
   general_expenses: number;
   health_and_breeding_cost: number;
   labor_salary_paid: number;
@@ -413,6 +414,7 @@ export function ReportsWorkspace() {
                   rows={[
                     [tr("Cow acquisition", "গরু ক্রয়"), report.cow_acquisition_cost],
                     [tr("Feed consumption", "খাদ্য খরচ"), report.feed_consumption_cost],
+                    [tr("Feed purchases (cash; shown separately)", "খাদ্য ক্রয় (নগদ; আলাদাভাবে)"), report.feed_purchases_cash],
                     [tr("General expenses", "সাধারণ খরচ"), report.general_expenses],
                     [tr("Health and breeding", "স্বাস্থ্য ও প্রজনন"), report.health_and_breeding_cost],
                     [tr("Labor salaries paid", "কর্মীদের বেতন"), report.labor_salary_paid],

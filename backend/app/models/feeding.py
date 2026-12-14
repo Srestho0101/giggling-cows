@@ -1,8 +1,8 @@
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Optional
-from sqlalchemy import Boolean, Date, ForeignKey, JSON, Numeric, String, Text, Uuid
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, JSON, Numeric, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import UniqueConstraint
 
@@ -81,6 +81,7 @@ class FeedingLogItem(Base):
     unit_cost_snapshot: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     total_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     ration_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    cost_source: Mapped[str] = mapped_column(String(20), nullable=False, default="stock")
 
 
 class CowFeedAllocation(Base):
@@ -93,6 +94,7 @@ class CowFeedAllocation(Base):
     allocated_kg: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False)
     unit_cost_snapshot: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     allocated_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    cost_source: Mapped[str] = mapped_column(String(20), nullable=False, default="stock")
 
 
 class FeedStockMovement(Base):
@@ -103,7 +105,8 @@ class FeedStockMovement(Base):
     quantity_kg: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     reference_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
-    created_at: Mapped[date] = mapped_column(Date, nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
 
 
