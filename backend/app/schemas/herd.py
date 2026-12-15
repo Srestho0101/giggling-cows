@@ -277,16 +277,6 @@ class CowRead(CowBase, AuditBase):
     weight_group_name_bn: Optional[str] = None
     days_on_farm: Optional[int] = None
 
-
-class CowWeightGroupRead(BaseModel):
-    weight_group_id: uuid.UUID
-    name_en: str
-    name_bn: str
-    min_kg: Decimal
-    max_kg: Optional[Decimal] = None
-    sort_order: int
-    model_config = ConfigDict(from_attributes=True)
-
     @model_validator(mode="after")
     def calculate_derived_fields(self) -> "CowRead":
         today = _dhaka_today()
@@ -329,6 +319,16 @@ class CowWeightGroupRead(BaseModel):
         else:
             self.age_group = "Adult"
         return self
+
+
+class CowWeightGroupRead(BaseModel):
+    weight_group_id: uuid.UUID
+    name_en: str
+    name_bn: str
+    min_kg: Decimal
+    max_kg: Optional[Decimal] = None
+    sort_order: int
+    model_config = ConfigDict(from_attributes=True)
 
 
 def _add_months(value: date, months: int) -> date:
