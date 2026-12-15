@@ -43,6 +43,7 @@ const navigation = [
   { href: "/payroll", en: "Payroll", bn: "বেতন", icon: "payroll" },
   { href: "/reports", en: "Reports", bn: "রিপোর্ট", icon: "reports" },
   { href: "/masters", en: "Masters", bn: "মৌলিক তথ্য", icon: "masters" },
+  { href: "/chat", en: "Farm Mentor", bn: "খামার গুরু", icon: "chat" },
 ] as const;
 
 function formatHeaderDate(iso: string, locale: string = "en-GB"): string {
@@ -73,12 +74,14 @@ export function AppShell({ children }: AppShellProps) {
   const { date, isToday, setDate, shift, reset } = useWorkspaceDate();
 
   const isTodayPage = pathname === "/today" || pathname.startsWith("/today/");
+  const isChatPage = pathname === "/chat" || pathname.startsWith("/chat/");
   const activePage = navigation.find((item) => pathname.startsWith(item.href)) ?? navigation[0];
 
   // Shared dashboard query for health & breeding badges
   const { data: dashboard } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => apiRequest<DashboardData>(apiRoutes.reports.dashboard),
+    enabled: !isChatPage,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -87,7 +90,7 @@ export function AppShell({ children }: AppShellProps) {
   const searchCowsQuery = useQuery({
     queryKey: ["global-cow-search"],
     queryFn: () => apiRequest<SearchCow[]>(`${apiRoutes.herd.cows}?include_archived=true`),
-    enabled: searchOpen,
+    enabled: searchOpen && !isChatPage,
     staleTime: 30_000,
   });
 
@@ -128,6 +131,7 @@ export function AppShell({ children }: AppShellProps) {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        if (pathname === "/chat" || pathname.startsWith("/chat/")) return;
         event.preventDefault();
         setSearchOpen(true);
         setActiveResultIdx(0);
@@ -139,13 +143,17 @@ export function AppShell({ children }: AppShellProps) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     if (searchOpen) {
       searchInput.current?.focus();
     }
   }, [searchOpen]);
+
+  useEffect(() => {
+    if (isChatPage) setSearchOpen(false);
+  }, [isChatPage]);
 
   function openCowProfile(cowId: string) {
     setSearchOpen(false);
@@ -400,7 +408,7 @@ export function AppShell({ children }: AppShellProps) {
             )}
 
             {/* Cow Search Trigger */}
-            <button
+            {!isChatPage && <button
               type="button"
               onClick={() => {
                 setSearchOpen(true);
@@ -414,7 +422,7 @@ export function AppShell({ children }: AppShellProps) {
               <kbd className="hidden sm:inline rounded-[4px] border border-line bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-muted">
                 Ctrl K
               </kbd>
-            </button>
+            </button>}
           </div>
         </header>
 

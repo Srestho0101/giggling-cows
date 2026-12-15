@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = "dev-supabase-jwt-secret-replace-in-env"
     SUPABASE_JWT_ALGORITHM: str = "HS256"
 
+    # Cloudflare Workers AI chat
+    WORKER_AI_API: str = ""
+    CLOUDFLARE_ACCOUNT_ID: str = ""
+
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:3000",
