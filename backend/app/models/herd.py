@@ -49,6 +49,7 @@ class CowWeightGroup(Base, AuditMixin, ArchiveAuditMixin):
     max_kg: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
     sort_order: Mapped[int] = mapped_column(nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class Cow(Base, AuditMixin, ArchiveAuditMixin):
