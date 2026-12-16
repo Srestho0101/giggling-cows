@@ -96,6 +96,26 @@ export type CowSaleRecord = {
   notes?: string | null;
 };
 
+export type CowFeedAllocation = {
+  allocation_id: string;
+  feeding_log_id?: string | null;
+  feeding_log_item_id: string;
+  feed_type_id?: string | null;
+  feed_name?: string | null;
+  feed_name_bn?: string | null;
+  feeding_date?: string | null;
+  shift?: string | null;
+  weight_group_snapshot: string;
+  weight_group_name_en?: string | null;
+  weight_group_name_bn?: string | null;
+  cow_weight_snapshot?: string | number | null;
+  allocated_kg: string | number;
+  unit_cost_snapshot: string | number;
+  allocated_cost: string | number;
+  cost_source: string;
+  is_estimated: boolean;
+};
+
 export type CowDetail = {
   cow_id: string;
   current_tag_number: string;
@@ -136,6 +156,15 @@ export type CowDetail = {
   age?: string | null;
   age_group?: string | null;
   latest_weight_kg?: string | number | null;
+  latest_weight_date?: string | null;
+  latest_weight_source?: string | null;
+  weight_is_stale?: boolean;
+  needs_reweigh_prompt?: boolean;
+  reweigh_prompt_reason?: string | null;
+  weight_group_id?: string | null;
+  weight_group_name_en?: string | null;
+  weight_group_name_bn?: string | null;
+  weight_group_sort_order?: number | null;
   days_on_farm?: number | null;
   warehouse_history: WarehouseHistoryItem[];
   weight_records: WeightRecord[];
@@ -144,6 +173,12 @@ export type CowDetail = {
   origin_context?: CowOriginContext | null;
   pedigree?: CowPedigree | null;
   reproductive_summary?: CowReproductiveSummary | null;
+  estimated_feed_cost_total?: string | number;
+  estimated_feed_cost_30d?: string | number;
+  estimated_feed_cost_today?: string | number;
+  estimated_feed_cost_daily_avg?: string | number;
+  feed_cost_is_estimated?: boolean;
+  feed_allocations?: CowFeedAllocation[];
 };
 
 export type HealthRecord = {

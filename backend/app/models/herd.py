@@ -94,6 +94,8 @@ class Cow(Base, AuditMixin, ArchiveAuditMixin):
     )
     birth_weight_kg: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
     weight_group_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("cow_weight_groups.weight_group_id"), nullable=True)
+    weight_source: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    weight_recorded_at: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     warehouse_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("warehouses.warehouse_id"), nullable=False
     )
@@ -164,6 +166,7 @@ class WeightRecord(Base, AuditMixin, ArchiveAuditMixin):
     weigh_date: Mapped[date] = mapped_column(Date, nullable=False)
     weight_kg: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="estimate", server_default="estimate")
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     # Relationships

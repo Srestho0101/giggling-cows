@@ -143,6 +143,7 @@ async def test_breeding_pregnancy_date_validation_and_calving_alert_clear(client
                 "acquisition_type": "born_on_farm",
                 "acquisition_date": str(today - timedelta(days=300)),
                 "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )
@@ -340,6 +341,7 @@ async def test_health_records_list_no_duplicates_after_create_and_archive(client
                 "acquisition_type": "born_on_farm",
                 "acquisition_date": str(today),
                 "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )
@@ -433,6 +435,7 @@ async def test_milk_session_batch_voiding_and_totals(client: AsyncClient):
                 "acquisition_type": "born_on_farm",
                 "acquisition_date": str(today),
                 "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )
@@ -448,6 +451,7 @@ async def test_milk_session_batch_voiding_and_totals(client: AsyncClient):
                 "acquisition_type": "born_on_farm",
                 "acquisition_date": str(today),
                 "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )
@@ -536,6 +540,7 @@ async def test_cow_sex_type_category_validation_and_sire_eligibility(client: Asy
             "acquisition_type": "born_on_farm",
             "acquisition_date": str(today),
             "warehouse_id": wh["warehouse_id"],
+            "initial_weight_kg": 420.0,
         },
         headers=auth,
     )
@@ -552,6 +557,7 @@ async def test_cow_sex_type_category_validation_and_sire_eligibility(client: Asy
             "acquisition_type": "born_on_farm",
             "acquisition_date": str(today),
             "warehouse_id": wh["warehouse_id"],
+            "initial_weight_kg": 420.0,
         },
         headers=auth,
     )
@@ -568,6 +574,7 @@ async def test_cow_sex_type_category_validation_and_sire_eligibility(client: Asy
             "acquisition_type": "born_on_farm",
             "acquisition_date": str(today),
             "warehouse_id": wh["warehouse_id"],
+            "initial_weight_kg": 420.0,
         },
         headers=auth,
     )
@@ -585,6 +592,7 @@ async def test_cow_sex_type_category_validation_and_sire_eligibility(client: Asy
                 "acquisition_type": "born_on_farm",
                 "acquisition_date": str(today),
                 "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )
@@ -600,6 +608,7 @@ async def test_cow_sex_type_category_validation_and_sire_eligibility(client: Asy
                 "acquisition_type": "born_on_farm",
                 "acquisition_date": str(today),
                 "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )
@@ -615,6 +624,7 @@ async def test_cow_sex_type_category_validation_and_sire_eligibility(client: Asy
                 "acquisition_type": "born_on_farm",
                 "acquisition_date": str(today),
                 "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )
@@ -667,6 +677,7 @@ async def test_animal_sale_invoice_marks_cow_sold_and_clears_milking(client: Asy
                 "acquisition_type": "born_on_farm",
                 "acquisition_date": str(today),
                 "warehouse_id": wh["warehouse_id"],
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )

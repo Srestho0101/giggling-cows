@@ -33,6 +33,7 @@ const cowColumns: TableColumn[] = [
   { key: "latest_weight_date", label: "Weighed on" },
   { key: "latest_weight_source", label: "Weight source" },
   { key: "weight_is_stale", label: "Weight stale (>60 days)" },
+  { key: "needs_reweigh_prompt", label: "Needs re-weigh" },
 ];
 
 const cowFields: FormField[] = [
@@ -181,6 +182,7 @@ export function HerdWorkspace() {
   const { tr } = useI18n();
   const [search, setSearch] = useState("");
   const [warehouse, setWarehouse] = useState("");
+  const [weightGroup, setWeightGroup] = useState("");
   const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
   const [sex, setSex] = useState("");
@@ -188,16 +190,16 @@ export function HerdWorkspace() {
   const query = useMemo(
     () =>
       new URLSearchParams(
-        Object.entries({ search, warehouse_id: warehouse, status, category, sex }).filter(
+        Object.entries({ search, warehouse_id: warehouse, weight_group_id: weightGroup, status, category, sex }).filter(
           ([, value]) => value
         )
       ).toString(),
-    [search, warehouse, status, category, sex]
+    [search, warehouse, weightGroup, status, category, sex]
   );
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-6">
         <input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -210,6 +212,14 @@ export function HerdWorkspace() {
           value={warehouse}
           onChange={setWarehouse}
           placeholder={tr("All sheds")}
+        />
+        <FilterSelect
+          path="/herd/cow-weight-groups"
+          valueKey="weight_group_id"
+          labelKey="name_en"
+          value={weightGroup}
+          onChange={setWeightGroup}
+          placeholder={tr("All weight groups", "সব ওজনের দল")}
         />
         <select
           value={status}
@@ -985,19 +995,29 @@ export function ExpensesWorkspace() {
   const [planDate, setPlanDate] = useState(today());
   const [feedingShift, setFeedingShift] = useState("morning");
   const [actualByFeed, setActualByFeed] = useState<Record<string, string>>({});
+  const [leftoverByFeed, setLeftoverByFeed] = useState<Record<string, string>>({});
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmNotice, setConfirmNotice] = useState("");
   const [confirmError, setConfirmError] = useState("");
+  const [editingLogId, setEditingLogId] = useState<string | null>(null);
+  const [editItemActuals, setEditItemActuals] = useState<Record<string, string>>({});
+  const [auditLogId, setAuditLogId] = useState<string | null>(null);
 
-  // Restock modal state
+  // Restock & adjustment modal state
   const [restockTarget, setRestockTarget] = useState<FeedTypeRow | null>(null);
   const [restockQty, setRestockQty] = useState("");
+  const [restockKgPerUnit, setRestockKgPerUnit] = useState("1");
+  const [restockSupplierName, setRestockSupplierName] = useState("");
   const [restockCost, setRestockCost] = useState("");
   const [restockDate, setRestockDate] = useState(today);
   const [restockNotes, setRestockNotes] = useState("");
   const [restockBusy, setRestockBusy] = useState(false);
   const [restockError, setRestockError] = useState("");
   const [restockNotice, setRestockNotice] = useState("");
+  const [adjustTarget, setAdjustTarget] = useState<FeedTypeRow | null>(null);
+  const [adjustDelta, setAdjustDelta] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [adjustBusy, setAdjustBusy] = useState(false);
 
   const total = expenses.reduce((sum, item) => sum + Number(item.amount ?? 0), 0);
   const legacyFeedTotalCost = feedingRows.reduce((sum, item) => sum + Number(item.cost ?? 0), 0);
@@ -1044,8 +1064,67 @@ export function ExpensesWorkspace() {
 
   type DailyPlan = { feeding_date: string; active_cows_without_group: number; warning?: string | null; items: Array<{
     feed_type_id: string; name: string; name_bn: string; stock_quantity: number | string;
-    planned_total_kg: number | string; groups: Array<{ name_en: string; name_bn: string; cow_count: number; planned_kg: number | string }>;
+    planned_total_kg: number | string;
+    groups: Array<{ name_en: string; name_bn: string; cow_count: number; planned_kg: number | string }>;
+    sheds?: Array<{ warehouse_id: string; name: string; name_bn: string; cow_count: number; planned_kg: number | string }>;
   }> };
+  type ConfirmedFeedingLog = {
+    feeding_log_id: string;
+    feeding_date: string;
+    shift: string;
+    notes?: string | null;
+    total_cost: number | string;
+    items: Array<{
+      feeding_log_item_id: string;
+      feed_type_id: string;
+      feed_name?: string | null;
+      feed_name_bn?: string | null;
+      planned_kg: number | string;
+      actual_kg: number | string;
+      leftover_kg: number | string;
+      variance_kg: number | string;
+      total_cost: number | string;
+      cost_source: string;
+    }>;
+  };
+  type StockMovementRow = {
+    movement_id: string;
+    feed_name?: string | null;
+    feed_name_bn?: string | null;
+    unit?: string | null;
+    movement_type: string;
+    quantity_kg: number | string;
+    unit_cost: number | string;
+    notes?: string | null;
+    created_at: string;
+  };
+
+  const feedingLogsQuery = useQuery({
+    queryKey: ["daily-feeding-logs", start, end],
+    queryFn: () =>
+      apiRequest<ConfirmedFeedingLog[]>(
+        apiQuery("/feeding/daily-feeding/logs", { start_date: start || undefined, end_date: end || undefined })
+      ),
+    enabled: tab === "feeding",
+    staleTime: 30_000,
+  });
+
+  const auditEventsQuery = useQuery({
+    queryKey: ["feeding-log-audit", auditLogId],
+    queryFn: () =>
+      apiRequest<Array<{ event_id: string; occurred_at: string; actor_email?: string | null; changes: Record<string, unknown> }>>(
+        `/audit/feeding-logs/${auditLogId}/changes`
+      ),
+    enabled: Boolean(auditLogId),
+  });
+
+  const stockMovementsQuery = useQuery({
+    queryKey: ["feed-stock-movements"],
+    queryFn: () => apiRequest<StockMovementRow[]>("/feeding/stock-movements?limit=50"),
+    enabled: tab === "inventory",
+    staleTime: 30_000,
+  });
+
   const dailyPlanQuery = useQuery({
     queryKey: ["daily-feeding-plan", planDate, feedingShift],
     queryFn: () => apiRequest<DailyPlan>(apiQuery("/feeding/daily-plan", { feeding_date: planDate, shift: feedingShift })),
@@ -1067,7 +1146,10 @@ export function ExpensesWorkspace() {
     setConfirmNotice("");
     setConfirmError("");
     try {
-      const result = await apiRequest<{ duplicate_shift_warning: boolean; items: Array<{ stock_below_zero: boolean; cost_source: string }> }>("/feeding/daily-feeding/confirm", {
+      const result = await apiRequest<{
+        duplicate_shift_warning: boolean;
+        items: Array<{ stock_below_zero: boolean; cost_source: string; variance_kg: number | string }>;
+      }>("/feeding/daily-feeding/confirm", {
         method: "POST",
         body: {
           feeding_date: planDate,
@@ -1076,18 +1158,52 @@ export function ExpensesWorkspace() {
             feed_type_id: item.feed_type_id,
             planned_kg: Number(item.planned_total_kg),
             actual_kg: asPlanned ? Number(item.planned_total_kg) : Number(actualByFeed[item.feed_type_id] ?? item.planned_total_kg),
+            leftover_kg: asPlanned ? 0 : Number(leftoverByFeed[item.feed_type_id] ?? 0),
           })),
         },
       });
+      const totalVariance = result.items.reduce((s, item) => s + Number(item.variance_kg ?? 0), 0);
       const warnings = [
         result.duplicate_shift_warning ? tr("A feeding log already exists for this date and shift.", "এই তারিখ ও শিফটের জন্য একটি খাদ্য লগ আছে।") : "",
-        result.items.some((item) => item.stock_below_zero) ? tr("Stock is below zero; fallback cost was used.", "মজুদ ঋণাত্মক; বিকল্প খরচ ব্যবহার হয়েছে।") : "",
+        result.items.some((item) => item.stock_below_zero) ? tr("Stock is below zero; fallback cost was used. Enter a purchase in Feed Inventory.", "মজুদ ঋণাত্মক; বিকল্প খরচ ব্যবহার হয়েছে।") : "",
+        Math.abs(totalVariance) > 0.001 ? `${tr("Variance", "পার্থক্য")}: ${totalVariance > 0 ? "+" : ""}${num(totalVariance)} kg` : "",
       ].filter(Boolean).join(" ");
-      setConfirmNotice(tr("Feeding confirmed.", "খাদ্য নিশ্চিত হয়েছে.") + (warnings ? ` ${warnings}` : ""));
+      setConfirmNotice(tr("Feeding confirmed.", "খাদ্য নিশ্চিত হয়েছে।") + (warnings ? ` ${warnings}` : ""));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["daily-feeding-plan", planDate, feedingShift] }),
+        queryClient.invalidateQueries({ queryKey: ["daily-feeding-logs"] }),
         queryClient.invalidateQueries({ queryKey: ["feed-inventory-types"] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-stock-movements"] }),
         queryClient.invalidateQueries({ queryKey: ["data-workbench", apiRoutes.feeding.records] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-consumption-summary"] }),
+      ]);
+    } catch (cause) {
+      setConfirmError(messageFor(cause));
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
+
+  async function saveEditedFeedingLog(log: ConfirmedFeedingLog) {
+    setConfirmBusy(true);
+    setConfirmError("");
+    try {
+      await apiRequest(`/feeding/daily-feeding/${log.feeding_log_id}`, {
+        method: "PATCH",
+        body: {
+          items: log.items.map((item) => ({
+            feeding_log_item_id: item.feeding_log_item_id,
+            actual_kg: Number(editItemActuals[item.feeding_log_item_id] ?? item.actual_kg),
+            leftover_kg: Number(item.leftover_kg ?? 0),
+          })),
+        },
+      });
+      setEditingLogId(null);
+      setConfirmNotice(tr("Feeding log updated and stock/allocations recomputed.", "খাদ্য লগ আপডেট হয়েছে।"));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["daily-feeding-logs"] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-inventory-types"] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-stock-movements"] }),
         queryClient.invalidateQueries({ queryKey: ["feed-consumption-summary"] }),
       ]);
     } catch (cause) {
@@ -1130,18 +1246,22 @@ export function ExpensesWorkspace() {
         body: {
           feed_type_id: restockTarget.feed_type_id,
           entry_date: restockDate,
-          quantity_added: qty,
+          quantity_added: qty * (Number(restockKgPerUnit) || 1),
           unit_cost: restockCost ? Number(restockCost) : undefined,
+          supplier_name: restockSupplierName.trim() || null,
           notes: restockNotes.trim() || null,
         },
       });
       setRestockNotice(tr("Feed stock updated.", "খাদ্য মজুদ আপডেট হয়েছে।"));
       setRestockTarget(null);
       setRestockQty("");
+      setRestockKgPerUnit("1");
+      setRestockSupplierName("");
       setRestockCost("");
       setRestockNotes("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["feed-inventory-types"] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-stock-movements"] }),
         queryClient.invalidateQueries({ queryKey: ["data-workbench", apiRoutes.feeding.stockEntries] }),
         queryClient.invalidateQueries({ queryKey: ["feed-consumption-summary"] }),
       ]);
@@ -1149,6 +1269,32 @@ export function ExpensesWorkspace() {
       setRestockError(messageFor(cause));
     } finally {
       setRestockBusy(false);
+    }
+  }
+
+  async function submitStockAdjustment(event: React.FormEvent) {
+    event.preventDefault();
+    if (!adjustTarget) return;
+    const delta = Number(adjustDelta);
+    if (!Number.isFinite(delta) || delta === 0 || adjustReason.trim().length < 3) return;
+    setAdjustBusy(true);
+    try {
+      await apiRequest(`/feeding/feed-types/${adjustTarget.feed_type_id}/stock-adjustments`, {
+        method: "POST",
+        body: { quantity_delta_kg: delta, reason: adjustReason.trim() },
+      });
+      setRestockNotice(tr("Stock adjustment recorded.", "মজুদ সমন্বয় সংরক্ষিত হয়েছে।"));
+      setAdjustTarget(null);
+      setAdjustDelta("");
+      setAdjustReason("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["feed-inventory-types"] }),
+        queryClient.invalidateQueries({ queryKey: ["feed-stock-movements"] }),
+      ]);
+    } catch (cause) {
+      setRestockError(messageFor(cause));
+    } finally {
+      setAdjustBusy(false);
     }
   }
 
@@ -1295,7 +1441,20 @@ export function ExpensesWorkspace() {
                     {Number(item.stock_quantity) < Number(item.planned_total_kg) ? <Badge tone="warn">{tr("Low stock", "কম মজুদ")}</Badge> : null}
                   </div>
                   <label className="block text-[12px] font-medium text-ink"><span className="mb-1 block">{tr("Actual fed (kg)", "প্রকৃত খাদ্য (কেজি)")}</span><input type="number" min="0" step="0.001" inputMode="decimal" className="h-12 w-full rounded-[6px] border border-line bg-white px-3 text-[18px]" value={actualByFeed[item.feed_type_id] ?? String(item.planned_total_kg)} onChange={(event) => setActualByFeed((current) => ({ ...current, [item.feed_type_id]: event.target.value }))} /></label>
-                  <details className="text-[11px] text-muted"><summary className="cursor-pointer">{tr("Group plan", "দলভিত্তিক পরিকল্পনা")}</summary><ul className="mt-2 space-y-1">{item.groups.map((group) => <li key={group.name_en}>{lang === "bn" ? group.name_bn : group.name_en}: {group.cow_count} · {num(group.planned_kg)} kg</li>)}</ul></details>
+                  <details className="text-[11px] text-muted space-y-2">
+                    <summary className="cursor-pointer">{tr("Group & shed plan / leftover", "দল ও শেড পরিকল্পনা / অবশিষ্ট")}</summary>
+                    <ul className="mt-2 space-y-1">{item.groups.map((group) => <li key={group.name_en}>{lang === "bn" ? group.name_bn : group.name_en}: {group.cow_count} · {num(group.planned_kg)} kg</li>)}</ul>
+                    {item.sheds && item.sheds.length > 0 ? (
+                      <div className="border-t border-line pt-1.5">
+                        <p className="font-medium text-ink">{tr("By shed", "শেড অনুযায়ী")}</p>
+                        <ul className="mt-1 space-y-0.5">{item.sheds.map((shed) => <li key={shed.warehouse_id}>{lang === "bn" ? shed.name_bn : shed.name}: {shed.cow_count} · {num(shed.planned_kg)} kg</li>)}</ul>
+                      </div>
+                    ) : null}
+                    <label className="block pt-1">
+                      <span className="block text-ink">{tr("Leftover / wastage (kg)", "অবশিষ্ট / অপচয় (কেজি)")}</span>
+                      <input type="number" min="0" step="0.001" className="mt-0.5 h-8 w-full rounded border border-line bg-white px-2 text-[12px] text-ink" value={leftoverByFeed[item.feed_type_id] ?? "0"} onChange={(e) => setLeftoverByFeed((prev) => ({ ...prev, [item.feed_type_id]: e.target.value }))} />
+                    </label>
+                  </details>
                 </article>
               ))}
             </div>
@@ -1323,6 +1482,73 @@ export function ExpensesWorkspace() {
             <StatTile label={tr("Feed purchases (cash)", "খাদ্য ক্রয় (নগদ)")} value={money(consumptionSummaryQuery.data?.feed_purchases_cash ?? 0)} />
           </div>
           {consumptionSummaryQuery.data?.estimated_cost_by_group.length ? <section className="rounded-[8px] border border-line bg-surface p-3"><h3 className="mb-2 text-[12px] font-semibold text-ink">{tr("Estimated feed cost by weight group", "ওজনের দল অনুযায়ী আনুমানিক খাদ্য খরচ")}</h3><div className="flex flex-wrap gap-2">{consumptionSummaryQuery.data.estimated_cost_by_group.map((group) => { const match = weightGroupsQuery.data?.find((item) => item.weight_group_id === group.weight_group_id); return <Badge key={group.weight_group_id} tone="neutral">{match ? (lang === "bn" ? match.name_bn : match.name_en) : tr("Group")}: {money(group.allocated_cost)}</Badge>; })}</div></section> : null}
+
+          <section className="rounded-[8px] border border-line bg-surface p-4 space-y-3">
+            <h3 className="text-[14px] font-semibold text-ink">{tr("Confirmed weight-group feeding logs", "নিশ্চিতকৃত ওজন-দল খাদ্য লগ")}</h3>
+            {(feedingLogsQuery.data ?? []).length === 0 ? (
+              <p className="text-[12px] text-muted">{tr("No confirmed weight-group feeding logs yet.", "এখনও কোনো নিশ্চিতকৃত খাদ্য লগ নেই।")}</p>
+            ) : (
+              <div className="divide-y divide-line">
+                {(feedingLogsQuery.data ?? []).map((log) => (
+                  <div key={log.feeding_log_id} className="py-2.5 space-y-2 text-[12px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-ink">
+                        {log.feeding_date} · {log.shift} · {money(log.total_cost)}
+                      </span>
+                      <div className="flex items-center gap-3">
+                        {editingLogId === log.feeding_log_id ? (
+                          <>
+                            <button type="button" className="text-accent font-medium underline" disabled={confirmBusy} onClick={() => void saveEditedFeedingLog(log)}>{tr("Save")}</button>
+                            <button type="button" className="text-muted underline" onClick={() => setEditingLogId(null)}>{tr("Cancel")}</button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="text-accent underline"
+                            onClick={() => {
+                              setEditingLogId(log.feeding_log_id);
+                              setEditItemActuals(Object.fromEntries(log.items.map((it) => [it.feeding_log_item_id, String(it.actual_kg)])));
+                            }}
+                          >
+                            {tr("Edit actuals")}
+                          </button>
+                        )}
+                        <button type="button" className="text-muted underline" onClick={() => setAuditLogId(auditLogId === log.feeding_log_id ? null : log.feeding_log_id)}>
+                          {tr("Audit history")}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {log.items.map((item) => (
+                        <div key={item.feeding_log_item_id} className="rounded border border-line bg-subtle px-2.5 py-1">
+                          <span className="font-medium text-ink">{lang === "bn" ? item.feed_name_bn ?? item.feed_name : item.feed_name}: </span>
+                          {editingLogId === log.feeding_log_id ? (
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.001"
+                              className="h-6 w-20 rounded border border-line bg-white px-1 text-[12px]"
+                              value={editItemActuals[item.feeding_log_item_id] ?? String(item.actual_kg)}
+                              onChange={(e) => setEditItemActuals((prev) => ({ ...prev, [item.feeding_log_item_id]: e.target.value }))}
+                            />
+                          ) : (
+                            <span>{num(item.actual_kg)} kg ({tr("plan")} {num(item.planned_kg)} kg)</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    {auditLogId === log.feeding_log_id && (
+                      <div className="rounded bg-subtle p-2 text-[11px] text-muted space-y-1">
+                        {(auditEventsQuery.data ?? []).length === 0 ? tr("No edits recorded.", "কোনো পরিবর্তন নেই।") : (auditEventsQuery.data ?? []).map((ev) => (
+                          <div key={ev.event_id}>{ev.occurred_at} · {ev.actor_email ?? "system"} · {JSON.stringify(ev.changes)}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
           <DataWorkbench
             title="Daily Feeding Log"
@@ -1440,19 +1666,32 @@ export function ExpensesWorkspace() {
                               {isLow ? tr("Low stock") : tr("In stock")}
                             </Badge>
                           </td>
-                          <td className="px-3.5 py-2.5 text-right">
+                          <td className="px-3.5 py-2.5 text-right space-x-2">
                             <button
                               type="button"
                               onClick={() => {
                                 setRestockTarget(ft);
                                 setRestockCost(String(ft.unit_cost));
                                 setRestockQty("");
+                                setRestockKgPerUnit("1");
+                                setRestockSupplierName("");
                                 setRestockDate(today());
                                 setRestockError("");
                               }}
                               className={btn("secondary", "sm")}
                             >
                               {tr("Restock feed")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdjustTarget(ft);
+                                setAdjustDelta("");
+                                setAdjustReason("");
+                              }}
+                              className={btn("secondary", "sm")}
+                            >
+                              {tr("Adjust", "সমন্বয়")}
                             </button>
                           </td>
                         </tr>
@@ -1506,14 +1745,34 @@ export function ExpensesWorkspace() {
                       className={ui.input}
                     />
                   </label>
-                  <label className="text-[12px] font-medium text-ink sm:col-span-2">
-                    <span className="block mb-1">{tr("Cost per unit ৳")}</span>
+                  <label className="text-[12px] font-medium text-ink">
+                    <span className="block mb-1">{tr("Kg per unit (1 for kg)", "প্রতি ইউনিটে কেজি")}</span>
+                    <input
+                      type="number"
+                      min="0.001"
+                      step="0.001"
+                      value={restockKgPerUnit}
+                      onChange={(e) => setRestockKgPerUnit(e.target.value)}
+                      className={ui.input}
+                    />
+                  </label>
+                  <label className="text-[12px] font-medium text-ink">
+                    <span className="block mb-1">{tr("Cost per kg ৳")}</span>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       value={restockCost}
                       onChange={(e) => setRestockCost(e.target.value)}
+                      className={ui.input}
+                    />
+                  </label>
+                  <label className="text-[12px] font-medium text-ink sm:col-span-2">
+                    <span className="block mb-1">{tr("Supplier (optional)", "সরবরাহকারী")}</span>
+                    <input
+                      type="text"
+                      value={restockSupplierName}
+                      onChange={(e) => setRestockSupplierName(e.target.value)}
                       className={ui.input}
                     />
                   </label>
@@ -1543,6 +1802,56 @@ export function ExpensesWorkspace() {
               </form>
             </div>
           )}
+
+          {adjustTarget && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4">
+              <form onSubmit={(e) => void submitStockAdjustment(e)} className="w-full max-w-md rounded-[8px] border border-line bg-surface p-5 text-ink shadow-overlay space-y-4">
+                <h3 className="text-[16px] font-semibold text-ink">{tr("Adjust stock", "মজুদ সমন্বয়")} — {lang === "bn" ? adjustTarget.name_bn : adjustTarget.name}</h3>
+                <label className="block text-[12px] font-medium text-ink">
+                  <span className="block mb-1">{tr("Quantity delta (kg, +/-)", "পরিমাণ পরিবর্তন (+/- কেজি)")} *</span>
+                  <input type="number" step="0.001" required value={adjustDelta} onChange={(e) => setAdjustDelta(e.target.value)} className={ui.input} />
+                </label>
+                <label className="block text-[12px] font-medium text-ink">
+                  <span className="block mb-1">{tr("Reason", "কারণ")} *</span>
+                  <input type="text" required minLength={3} value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} className={ui.input} />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <button type="button" disabled={adjustBusy} onClick={() => setAdjustTarget(null)} className={btn("secondary", "md")}>{tr("Cancel")}</button>
+                  <button type="submit" disabled={adjustBusy} className={btn("primary", "md")}>{adjustBusy ? tr("Saving…") : tr("Save adjustment")}</button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          <section className="rounded-[8px] border border-line bg-surface p-4 space-y-3">
+            <h3 className="text-[14px] font-semibold text-ink">{tr("Stock movement ledger", "মজুদ পরিবর্তনের খতিয়ান")}</h3>
+            <div className="overflow-x-auto rounded-[6px] border border-line">
+              <table className="w-full text-left border-collapse text-[12.5px]">
+                <thead>
+                  <tr className="border-b border-line bg-subtle text-[11.5px] text-muted">
+                    <th className="px-3 py-2 font-medium">{tr("Date")}</th>
+                    <th className="px-3 py-2 font-medium">{tr("Feed")}</th>
+                    <th className="px-3 py-2 font-medium">{tr("Type")}</th>
+                    <th className="px-3 py-2 font-medium text-right">{tr("Kg")}</th>
+                    <th className="px-3 py-2 font-medium text-right">{tr("Unit cost")}</th>
+                    <th className="px-3 py-2 font-medium">{tr("Notes")}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {(stockMovementsQuery.data ?? []).map((m) => (
+                    <tr key={m.movement_id}>
+                      <td className="px-3 py-2 text-muted">{m.created_at.slice(0, 10)}</td>
+                      <td className="px-3 py-2 text-ink">{lang === "bn" ? m.feed_name_bn ?? m.feed_name : m.feed_name}</td>
+                      <td className="px-3 py-2"><Badge tone="neutral">{m.movement_type}</Badge></td>
+                      <td className="px-3 py-2 text-right tabular-nums">{num(m.quantity_kg)} {m.unit ?? "kg"}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(m.unit_cost)}</td>
+                      <td className="px-3 py-2 text-muted">{m.notes ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
           <DataWorkbench
             title="Feed stock purchases"
@@ -2496,12 +2805,14 @@ function CategoryFilterSelect({
 function FilterSelect({
   path,
   valueKey,
+  labelKey = "name",
   value,
   onChange,
   placeholder,
 }: {
   path: string;
   valueKey: string;
+  labelKey?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
@@ -2509,7 +2820,7 @@ function FilterSelect({
   return (
     <select value={value} onChange={(event) => onChange(event.target.value)} className={ui.select}>
       <option value="">{placeholder}</option>
-      <RemoteOptions path={path} valueKey={valueKey} labelKey="name" />
+      <RemoteOptions path={path} valueKey={valueKey} labelKey={labelKey} />
     </select>
   );
 }

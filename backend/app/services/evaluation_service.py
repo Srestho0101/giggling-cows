@@ -6,8 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
 
 from app.models.evaluation import MarketPrice, PurchaseEvaluation
-from app.models.herd import Cow, CowWarehouseHistory
+from app.models.herd import Cow, CowWarehouseHistory, WeightRecord
 from app.schemas.evaluation import ConvertEvaluationToCow, EvaluationCalculationRequest, EvaluationCalculationResult, PurchaseEvaluationCreate
+from app.services.weight_group_service import find_weight_group_for_weight
 
 
 def calculate_evaluation_metrics(
@@ -150,6 +151,7 @@ async def convert_evaluation_to_cow(
         )
 
     acquisition_type = "bought_from_supplier" if evaluation.supplier_id else "bought_from_bazar"
+    matched_group = await find_weight_group_for_weight(session, evaluation.live_weight_kg)
 
     new_cow = Cow(
         current_tag_number=cow_data.tag_number,
@@ -162,6 +164,9 @@ async def convert_evaluation_to_cow(
         supplier_id=evaluation.supplier_id,
         dam_id=None,
         sire_id=None,
+        weight_group_id=matched_group.weight_group_id if matched_group else None,
+        weight_source="estimate",
+        weight_recorded_at=evaluation.evaluation_date,
         warehouse_id=cow_data.warehouse_id,
         status="active",
         notes=cow_data.notes or evaluation.notes,
@@ -170,6 +175,18 @@ async def convert_evaluation_to_cow(
     )
     session.add(new_cow)
     await session.flush()
+
+    session.add(
+        WeightRecord(
+            cow_id=new_cow.cow_id,
+            weigh_date=evaluation.evaluation_date,
+            weight_kg=evaluation.live_weight_kg,
+            source="estimate",
+            notes="Initial live weight from purchase evaluation",
+            created_by=user_id,
+            updated_by=user_id,
+        )
+    )
 
     # Create initial warehouse movement history
     warehouse_history = CowWarehouseHistory(
