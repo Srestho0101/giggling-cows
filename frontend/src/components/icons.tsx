@@ -12,6 +12,7 @@ export type IconName =
   | "payroll"
   | "reports"
   | "masters"
+  | "chat"
   | "chevron-left"
   | "chevron-right"
   | "chevron-down"
@@ -93,6 +94,12 @@ const iconMap: Record<IconName, React.ReactNode> = {
   masters: (
     <>
       <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+    </>
+  ),
+  chat: (
+    <>
+      <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6a7.5 7.5 0 1 1 17-3.5Z" />
+      <path d="M8 11h8M8 14h5" />
     </>
   ),
   "chevron-left": <path d="m15 18-6-6 6-6" />,

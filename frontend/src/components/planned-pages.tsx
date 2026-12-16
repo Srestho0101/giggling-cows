@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MilkRecorder } from "@/components/milk-recorder";
 import { DataWorkbench, Notice } from "@/components/data-workbench";
 import { SalesInvoicesManager } from "@/components/sales-invoices-manager";
+import { RationRulesManager } from "@/components/ration-rules-manager";
 import { Badge, btn, DateInput, StatTile, Tabs } from "@/components/ui";
 import { useWorkspaceDate } from "@/components/workspace-date";
 import { apiQuery, apiRequest, apiRoutes, apiUrl } from "@/lib/api";
@@ -247,9 +248,30 @@ export function ReportsWorkspace() {
 
   const tabs = [
     { key: "profitability", label: tr("Profitability") },
+    { key: "feeding", label: tr("Feeding & IOFC", "খাদ্য ও IOFC") },
     { key: "herd", label: tr("Herd summary") },
     { key: "milk", label: tr("Milk summary") },
   ] as const;
+
+  const { lang } = useI18n();
+  const feedingAnalytics = useQuery({
+    queryKey: ["feeding-analytics", start, end],
+    queryFn: () =>
+      apiRequest<{
+        consumed_cost: number | string;
+        feed_purchases_cash: number | string;
+        total_planned_kg: number | string;
+        total_actual_kg: number | string;
+        total_leftover_kg: number | string;
+        variance_kg: number | string;
+        total_milk_liters: number | string;
+        cost_per_litre: number | string | null;
+        milk_revenue: number | string;
+        income_over_feed_cost: number | string;
+        by_weight_group: Array<{ weight_group_id: string; name_en: string; name_bn: string; allocated_kg: number | string; allocated_cost: number | string }>;
+      }>(apiQuery("/feeding/analytics", { start_date: start, end_date: end })),
+    enabled: tab === "feeding" && Boolean(start) && Boolean(end),
+  });
 
   const loadReport = useCallback(async () => {
     setLoading(true);
@@ -431,6 +453,45 @@ export function ReportsWorkspace() {
         </section>
       )}
 
+      {tab === "feeding" && (
+        <section className="space-y-4">
+          <div>
+            <h2 className="text-[16px] font-semibold text-ink">{tr("Feeding & Income Over Feed Cost", "খাদ্য ও খাদ্য-পরবর্তী আয়")}</h2>
+            <p className="mt-0.5 text-[12px] text-muted">
+              {tr("Per-group costs are estimated allocations. Cash feed purchases are shown separately from consumed cost.", "দলভিত্তিক খরচ আনুমানিক বরাদ্দ। নগদ ক্রয় ও ব্যবহৃত খরচ আলাদাভাবে দেখানো হয়েছে।")}
+            </p>
+          </div>
+          {feedingAnalytics.isLoading ? (
+            <Panel>{tr("Loading report…", "রিপোর্ট লোড হচ্ছে…")}</Panel>
+          ) : feedingAnalytics.data ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                <StatTile label={tr("Feed consumed cost", "ব্যবহৃত খাদ্য খরচ")} value={money(feedingAnalytics.data.consumed_cost)} />
+                <StatTile label={tr("Cash feed purchases", "নগদ খাদ্য ক্রয়")} value={money(feedingAnalytics.data.feed_purchases_cash)} />
+                <StatTile label={tr("Cost per litre", "প্রতি লিটার খরচ")} value={feedingAnalytics.data.cost_per_litre !== null ? `${money(feedingAnalytics.data.cost_per_litre)}/L` : "—"} />
+                <StatTile label={tr("Income over feed cost (IOFC)", "খাদ্য-পরবর্তী আয়")} value={money(feedingAnalytics.data.income_over_feed_cost)} />
+                <StatTile label={tr("Planned vs actual variance", "পরিকল্পনা বনাম প্রকৃত পার্থক্য")} value={`${num(feedingAnalytics.data.variance_kg)} kg`} subtext={`${tr("Plan")}: ${num(feedingAnalytics.data.total_planned_kg)} kg · ${tr("Actual")}: ${num(feedingAnalytics.data.total_actual_kg)} kg`} />
+              </div>
+              <Panel>
+                <h3 className="mb-3 text-[13px] font-semibold text-ink">{tr("Estimated feed cost by weight group", "ওজনের দল অনুযায়ী আনুমানিক খাদ্য খরচ")}</h3>
+                <div className="divide-y divide-line text-[13px]">
+                  {feedingAnalytics.data.by_weight_group.length === 0 ? (
+                    <p className="py-2 text-muted">{tr("No weight-group feeding allocations in this period.", "এই সময়ে কোনো বরাদ্দ নেই।")}</p>
+                  ) : (
+                    feedingAnalytics.data.by_weight_group.map((g) => (
+                      <div key={g.weight_group_id} className="flex items-center justify-between py-2">
+                        <span className="text-ink">{lang === "bn" ? g.name_bn : g.name_en}</span>
+                        <span className="tabular-nums text-ink">{num(g.allocated_kg)} kg · {money(g.allocated_cost)}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Panel>
+            </>
+          ) : null}
+        </section>
+      )}
+
       {tab === "herd" && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -548,6 +609,8 @@ export function MastersWorkspace() {
   const [tab, setTab] = useState("warehouses");
   const tabs = [
     { key: "warehouses", label: tr("Sheds") },
+    { key: "weight-groups", label: tr("Weight groups", "ওজনের দল") },
+    { key: "ration-rules", label: tr("Ration table", "রেশন তালিকা") },
     { key: "suppliers", label: tr("Suppliers") },
     { key: "categories", label: tr("Expense categories") },
     { key: "feed-types", label: tr("Feed types") },
@@ -596,6 +659,49 @@ export function MastersWorkspace() {
           ]}
         />
       )}
+
+      {tab === "weight-groups" && (
+        <DataWorkbench
+          title="Weight groups"
+          singularLabel="Weight group"
+          description="Half-open body-weight intervals [min_kg, max_kg) used to assign cows and plan daily rations."
+          path="/herd/cow-weight-groups"
+          updatePath={(row) => `/herd/cow-weight-groups/${String(row.weight_group_id)}`}
+          invalidateKeys={[["cow-weight-groups"]]}
+          lifecycle={{
+            includeQuery: "include_archived=true&include_inactive=true",
+            entityType: "cow_weight_groups",
+            idKey: "weight_group_id",
+            isInactive: (row) => row.is_archived === true || row.is_active === false,
+            restoreBody: () => ({ is_archived: false, is_active: true }),
+            restoreLabel: () => "Restore",
+          }}
+          deleteLabel="Archive"
+          onDelete={async (row) => {
+            await apiRequest(`/herd/cow-weight-groups/${String(row.weight_group_id)}`, {
+              method: "PATCH",
+              body: { is_archived: true, is_active: false },
+            });
+          }}
+          columns={[
+            { key: "sort_order", label: "Order" },
+            { key: "name_en", label: "Name (English)" },
+            { key: "name_bn", label: "Name (Bangla)" },
+            { key: "min_kg", label: "Min kg (inclusive)" },
+            { key: "max_kg", label: "Max kg (exclusive)" },
+            { key: "is_active", label: "Active" },
+          ]}
+          fields={[
+            { name: "name_en", label: "Name (English)", required: true },
+            { name: "name_bn", label: "Name (Bangla)", required: true },
+            { name: "min_kg", label: "Min kg (inclusive)", type: "number", min: "0", step: "0.01", required: true },
+            { name: "max_kg", label: "Max kg (exclusive; blank for top group)", type: "number", min: "0.01", step: "0.01" },
+            { name: "sort_order", label: "Sort order", type: "number", min: "1", required: true, defaultValue: "1" },
+          ]}
+        />
+      )}
+
+      {tab === "ration-rules" && <RationRulesManager />}
 
       {tab === "suppliers" && (
         <DataWorkbench
@@ -703,6 +809,7 @@ export function MastersWorkspace() {
             { key: "name", label: "Name" },
             { key: "name_bn", label: "Bangla name" },
             { key: "category_name", label: "Category" },
+            { key: "feed_category", label: "Feed type" },
             { key: "unit", label: "Unit" },
             { key: "unit_cost", label: "Unit cost ৳" },
             { key: "stock_quantity", label: "Current stock" },
@@ -719,7 +826,18 @@ export function MastersWorkspace() {
             },
             { name: "name", label: "Name", required: true },
             { name: "name_bn", label: "Bangla name", required: true },
+            {
+              name: "feed_category",
+              label: "Feed category",
+              type: "select",
+              options: [
+                { value: "roughage", label: "Roughage (ঘাস / খড় / সাইলেজ)" },
+                { value: "concentrate", label: "Concentrate (দানাদার / ভুসি)" },
+                { value: "supplement", label: "Supplement (খনিজ / গুড়)" },
+              ],
+            },
             { name: "unit", label: "Unit", required: true, defaultValue: "kg" },
+            { name: "dry_matter_pct", label: "Dry matter % (optional)", type: "number", min: "0", max: "100", step: "0.01" },
             { name: "unit_cost", label: "Cost per unit ৳", type: "number", required: true },
             { name: "stock_quantity", label: "Current stock", type: "number", defaultValue: "0" },
             { name: "reorder_level", label: "Reorder level", type: "number", defaultValue: "0" },

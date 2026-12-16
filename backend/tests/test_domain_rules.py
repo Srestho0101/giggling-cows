@@ -76,6 +76,7 @@ async def test_cow_lifecycle_and_invoicing_flow(client: AsyncClient):
             "acquisition_date": str(date.today()),
             "warehouse_id": wh_id,
             "status": "active",
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -197,6 +198,7 @@ async def test_breeding_source_exclusivity(client: AsyncClient):
             "acquisition_date": str(date.today()),
             "warehouse_id": wh_id,
             "status": "active",
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -260,6 +262,7 @@ async def test_cow_acquisition_rules(client: AsyncClient):
             "acquisition_date": str(date.today()),
             "supplier_id": supp_id,
             "warehouse_id": wh_id,
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -401,6 +404,7 @@ async def test_cow_profile_details_weights_tags_moves_and_offspring(client: Asyn
             "acquisition_date": "2026-01-10",
             "warehouse_id": wh1,
             "status": "active",
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -421,6 +425,7 @@ async def test_cow_profile_details_weights_tags_moves_and_offspring(client: Asyn
             "dam_id": dam_id,
             "warehouse_id": wh1,
             "status": "active",
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -537,6 +542,7 @@ async def test_cow_profile_picture_color_marking_and_sale_record(client: AsyncCl
             "acquisition_type": "born_on_farm",
             "acquisition_date": str(date.today()),
             "warehouse_id": wh_id,
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -643,6 +649,7 @@ async def test_qa_audit_p0_p1_invariants(client: AsyncClient):
             "acquisition_date": "2025-12-12",
             "purchase_price": 50000,
             "warehouse_id": wh_id,
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -659,6 +666,7 @@ async def test_qa_audit_p0_p1_invariants(client: AsyncClient):
             "acquisition_date": "2022-12-12",
             "purchase_price": 99999,
             "warehouse_id": wh_id,
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -770,6 +778,8 @@ async def test_cow_detail_read_with_legacy_future_weight(client: AsyncClient, db
         headers=auth_headers,
     )
     wh_id = wh_resp.json()["warehouse_id"]
+    groups = (await client.get("/api/v1/herd/cow-weight-groups", headers=auth_headers)).json()
+    wg_id = groups[0]["weight_group_id"]
 
     cow_resp = await client.post(
         "/api/v1/herd/cows",
@@ -780,6 +790,7 @@ async def test_cow_detail_read_with_legacy_future_weight(client: AsyncClient, db
             "acquisition_type": "born_on_farm",
             "acquisition_date": str(today),
             "warehouse_id": wh_id,
+            "weight_group_id": wg_id,
         },
         headers=auth_headers,
     )
@@ -836,6 +847,7 @@ async def test_cow_category_cow_type_milking_dam_and_days_on_farm(client: AsyncC
             "acquisition_type": "born_on_farm",
             "acquisition_date": str(today - timedelta(days=60)),
             "warehouse_id": wh_id,
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -862,6 +874,7 @@ async def test_cow_category_cow_type_milking_dam_and_days_on_farm(client: AsyncC
             "supplier_id": supp_id,
             "dam_id": dam_id,  # Optional dam_id on purchased cow!
             "warehouse_id": wh_id,
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -887,6 +900,7 @@ async def test_cow_category_cow_type_milking_dam_and_days_on_farm(client: AsyncC
             "purchase_price": 80000.0,
             "supplier_id": supp_id,
             "warehouse_id": wh_id,
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -936,6 +950,7 @@ async def test_breeding_pregnancy_calving_and_lineage_architecture(client: Async
                 "acquisition_date": str(today - timedelta(days=900)),
                 "birth_date": str(today - timedelta(days=900)),
                 "warehouse_id": wh_id,
+                "initial_weight_kg": 420.0,
             },
             headers=auth,
         )

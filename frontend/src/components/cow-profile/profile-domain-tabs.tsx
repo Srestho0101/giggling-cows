@@ -42,7 +42,7 @@ export function HealthCareTab({
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }) {
-  const { tr, money, date: fmtDate, enumLabel } = useI18n();
+  const { tr, lang, money, num, date: fmtDate, enumLabel } = useI18n();
   const today = todayInDhaka();
   const dueLimit = shiftIsoDate(today, 14);
   const [showArchived, setShowArchived] = useState(false);
@@ -795,7 +795,7 @@ export function MilkCostsTab({
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }) {
-  const { tr, money, num, date: fmtDate, enumLabel } = useI18n();
+  const { tr, lang, money, num, date: fmtDate, enumLabel } = useI18n();
   const [givesMilk, setGivesMilk] = useState(Boolean(cow.gives_milk));
   const [sessions, setSessions] = useState<MilkSession[]>(cow.milking_sessions ?? []);
   const [savingSchedule, setSavingSchedule] = useState(false);
@@ -989,6 +989,25 @@ export function MilkCostsTab({
           </button>
         </form>
       </div>
+
+      <PaginatedTableCard
+        title={tr("Estimated feed allocations (from weight-group feeding)", "আনুমানিক খাদ্য বরাদ্দ (ওজনের দল অনুযায়ী)")}
+        subtitle={`${tr("Estimated today", "আজকের আনুমানিক")}: ${money(cow.estimated_feed_cost_today ?? 0)} · ${tr("30d", "৩০ দিন")}: ${money(cow.estimated_feed_cost_30d ?? 0)} · ${tr("Daily avg", "দৈনিক গড়")}: ${money(cow.estimated_feed_cost_daily_avg ?? 0)} · ${tr("Total", "মোট")}: ${money(cow.estimated_feed_cost_total ?? 0)}`}
+        rows={cow.feed_allocations ?? []}
+        rowKey={(r) => r.allocation_id}
+        columns={[
+          { key: "feeding_date", label: tr("Date"), render: (r) => fmtDate(r.feeding_date) },
+          { key: "shift", label: tr("Shift", "শিফট"), render: (r) => r.shift ? enumLabel(r.shift) : "—" },
+          { key: "feed_name", label: tr("Feed", "খাদ্য"), render: (r) => (lang === "bn" ? r.feed_name_bn ?? r.feed_name : r.feed_name) ?? "—" },
+          { key: "weight_group", label: tr("Group snapshot", "দল"), render: (r) => (lang === "bn" ? r.weight_group_name_bn ?? r.weight_group_name_en : r.weight_group_name_en) ?? "—" },
+          { key: "allocated_kg", label: tr("Est. kg", "আনুমানিক কেজি"), align: "right", render: (r) => `${num(r.allocated_kg)} kg` },
+          { key: "allocated_cost", label: tr("Est. cost", "আনুমানিক খরচ"), align: "right", render: (r) => money(r.allocated_cost) },
+          { key: "cost_source", label: tr("Source", "উৎস"), render: (r) => <Badge tone={r.cost_source === "fallback" ? "warn" : "neutral"}>{r.cost_source}</Badge> },
+        ]}
+        emptyMessage={tr("No weight-group feed allocations recorded for this cow yet.", "এই গরুর জন্য এখনও কোনো খাদ্য বরাদ্দ নেই।")}
+        defaultPageSize={10}
+        scrollHeightClass="max-h-[260px]"
+      />
 
       <PaginatedTableCard
         title={tr("Direct expenses & cow-linked costs", "সরাসরি খরচ ও গরু-সংশ্লিষ্ট ব্যয়")}

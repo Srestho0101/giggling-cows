@@ -67,12 +67,13 @@ class WeightRecordBase(BaseModel):
     weigh_date: date
     weight_kg: Decimal = Field(..., gt=0, max_digits=8, decimal_places=2)
     source: str = Field("estimate", pattern="^(scale|tape|estimate)$")
+    notes: Optional[str] = None
 
 
 class WeightRecordCreate(WeightRecordBase):
     @model_validator(mode="after")
     def validate_weigh_date_not_future(self) -> "WeightRecordCreate":
-        if self.weigh_date > date.today():
+        if self.weigh_date > _dhaka_today():
             raise ValueError("Weigh date cannot be in the future.")
         return self
 
@@ -81,11 +82,12 @@ class WeightRecordUpdate(BaseModel):
     weigh_date: Optional[date] = None
     weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
     source: Optional[str] = Field(None, pattern="^(scale|tape|estimate)$")
+    notes: Optional[str] = None
     is_archived: Optional[bool] = None
 
     @model_validator(mode="after")
     def validate_weigh_date_not_future(self) -> "WeightRecordUpdate":
-        if self.weigh_date is not None and self.weigh_date > date.today():
+        if self.weigh_date is not None and self.weigh_date > _dhaka_today():
             raise ValueError("Weigh date cannot be in the future.")
         return self
 
@@ -182,6 +184,7 @@ class CowBase(BaseModel):
     initial_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
     initial_weight_source: str = Field("estimate", pattern="^(scale|tape|estimate)$")
     weight_group_id: Optional[uuid.UUID] = None
+    weight_source: Optional[str] = Field(None, pattern="^(scale|tape|estimate)$")
     warehouse_id: uuid.UUID
     status: str = Field("active", pattern="^(active|sold|deceased|archived)$")
     gives_milk: Optional[bool] = None
@@ -226,6 +229,7 @@ class CowCreate(CowBase):
 
 class CowUpdate(BaseModel):
     weight_group_id: Optional[uuid.UUID] = None
+    weight_source: Optional[str] = Field(None, pattern="^(scale|tape|estimate)$")
     current_tag_number: Optional[str] = Field(None, max_length=50)
     sex: Optional[str] = Field(None, pattern="^(male|female)$")
     category: Optional[str] = Field(None, max_length=50)
@@ -272,9 +276,12 @@ class CowRead(CowBase, AuditBase):
     latest_weight_date: Optional[date] = None
     latest_weight_source: Optional[str] = None
     weight_is_stale: bool = False
+    needs_reweigh_prompt: bool = False
+    reweigh_prompt_reason: Optional[str] = None
     weight_group_id: Optional[uuid.UUID] = None
     weight_group_name_en: Optional[str] = None
     weight_group_name_bn: Optional[str] = None
+    weight_group_sort_order: Optional[int] = None
     days_on_farm: Optional[int] = None
 
     @model_validator(mode="after")
@@ -321,14 +328,65 @@ class CowRead(CowBase, AuditBase):
         return self
 
 
-class CowWeightGroupRead(BaseModel):
+class CowWeightGroupBase(BaseModel):
+    name_en: str = Field(..., min_length=1, max_length=100)
+    name_bn: str = Field(..., min_length=1, max_length=100)
+    min_kg: Decimal = Field(..., ge=0, max_digits=8, decimal_places=2)
+    max_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
+    sort_order: int = Field(..., ge=1)
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def validate_bounds(self) -> "CowWeightGroupBase":
+        if self.max_kg is not None and self.max_kg <= self.min_kg:
+            raise ValueError("max_kg must be greater than min_kg.")
+        return self
+
+
+class CowWeightGroupCreate(CowWeightGroupBase):
+    pass
+
+
+class CowWeightGroupUpdate(BaseModel):
+    name_en: Optional[str] = Field(None, min_length=1, max_length=100)
+    name_bn: Optional[str] = Field(None, min_length=1, max_length=100)
+    min_kg: Optional[Decimal] = Field(None, ge=0, max_digits=8, decimal_places=2)
+    max_kg: Optional[Decimal] = Field(None, gt=0, max_digits=8, decimal_places=2)
+    sort_order: Optional[int] = Field(None, ge=1)
+    is_active: Optional[bool] = None
+    is_archived: Optional[bool] = None
+
+
+class CowWeightGroupRead(AuditBase):
     weight_group_id: uuid.UUID
     name_en: str
     name_bn: str
     min_kg: Decimal
     max_kg: Optional[Decimal] = None
     sort_order: int
+    is_active: bool = True
+    is_archived: bool = False
     model_config = ConfigDict(from_attributes=True)
+
+
+class CowFeedAllocationRead(BaseModel):
+    allocation_id: uuid.UUID
+    feeding_log_id: Optional[uuid.UUID] = None
+    feeding_log_item_id: uuid.UUID
+    feed_type_id: Optional[uuid.UUID] = None
+    feed_name: Optional[str] = None
+    feed_name_bn: Optional[str] = None
+    feeding_date: Optional[date] = None
+    shift: Optional[str] = None
+    weight_group_snapshot: uuid.UUID
+    weight_group_name_en: Optional[str] = None
+    weight_group_name_bn: Optional[str] = None
+    cow_weight_snapshot: Optional[Decimal] = None
+    allocated_kg: Decimal
+    unit_cost_snapshot: Decimal
+    allocated_cost: Decimal
+    cost_source: str = "stock"
+    is_estimated: bool = True
 
 
 def _add_months(value: date, months: int) -> date:
@@ -425,3 +483,9 @@ class CowDetailRead(CowRead):
     origin_context: Optional[CowOriginContextRead] = None
     pedigree: Optional[CowPedigreeRead] = None
     reproductive_summary: Optional[CowReproductiveSummaryRead] = None
+    estimated_feed_cost_total: Decimal = Decimal("0.00")
+    estimated_feed_cost_30d: Decimal = Decimal("0.00")
+    estimated_feed_cost_today: Decimal = Decimal("0.00")
+    estimated_feed_cost_daily_avg: Decimal = Decimal("0.00")
+    feed_cost_is_estimated: bool = True
+    feed_allocations: List[CowFeedAllocationRead] = []

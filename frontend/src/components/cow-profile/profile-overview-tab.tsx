@@ -34,7 +34,7 @@ export function ProfileOverviewTab({
   onError,
   onNotice,
 }: OverviewTabProps) {
-  const { tr, money, num, integer, date: fmtDate, enumLabel, daysOnFarm, age: fmtAge } = useI18n();
+  const { tr, lang, money, num, integer, date: fmtDate, enumLabel, daysOnFarm, age: fmtAge } = useI18n();
   const today = todayInDhaka();
   const computedAge = cow.age ?? computeAgeFromBirthDate(cow.birth_date, today);
   const milkingText = cow.gives_milk
@@ -59,8 +59,34 @@ export function ProfileOverviewTab({
             <FieldItem label={tr("Marking")} value={cow.marking?.trim() ? cow.marking : "—"} />
             <FieldItem label={tr("Birth date")} value={fmtDate(cow.birth_date)} />
             <FieldItem label={tr("Age")} value={fmtAge(computedAge)} />
-            <FieldItem label={tr("Age group")} value={cow.age_group ? enumLabel(cow.age_group) : "—"} />
+            <FieldItem
+              label={tr("Weight group", "ওজনের দল")}
+              value={
+                cow.weight_group_name_en
+                  ? lang === "bn"
+                    ? cow.weight_group_name_bn ?? cow.weight_group_name_en
+                    : cow.weight_group_name_en
+                  : "—"
+              }
+            />
+            <FieldItem
+              label={tr("Weight & source", "ওজন ও উৎস")}
+              value={
+                cow.latest_weight_kg
+                  ? `${num(cow.latest_weight_kg)} kg (${cow.latest_weight_source ?? "estimate"})`
+                  : "—"
+              }
+            />
             <FieldItem label={tr("Milking")} value={milkingText} />
+            {cow.needs_reweigh_prompt || cow.weight_is_stale ? (
+              <div className="col-span-2">
+                <Badge tone="warn">
+                  {cow.weight_is_stale
+                    ? tr("Stale weight (>60 days) — re-weigh recommended", "পুরনো ওজন (>৬০ দিন) — পুনরায় ওজন নিন")
+                    : tr("Estimated/unweighed — weigh cow to refine group", "আনুমানিক/ওজনহীন — সঠিক দলের জন্য ওজন নিন")}
+                </Badge>
+              </div>
+            ) : null}
             <div className="col-span-2 border-t border-line pt-2.5">
               <dt className="text-[11.5px] text-muted">{tr("Notes")}</dt>
               <dd className="mt-0.5 whitespace-pre-wrap text-[12.5px] text-ink">

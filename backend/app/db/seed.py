@@ -9,6 +9,7 @@ from app.models.evaluation import MarketPrice, PurchaseEvaluation
 from app.models.health import HealthRecord, BreedingRecord, PregnancyReport
 from app.models.labor import Worker, WorkerAttendance, SalaryPayment, MillCharge
 from app.models.sales import MilkProduction, Customer, SalesInvoice, SalesInvoiceLine, SalePayment
+from app.services.weight_group_service import ensure_default_weight_groups, find_weight_group_for_weight
 
 DEFAULT_CATEGORIES = [
     {"name": "Concentrated Feed", "name_bn": "দানাদার খাদ্য", "category_group": "food"},
@@ -39,6 +40,7 @@ DEFAULT_WAREHOUSES = [
 
 async def seed_data():
     async with async_session_maker() as session:
+        await ensure_default_weight_groups(session)
         for w_data in DEFAULT_WAREHOUSES:
             existing = (await session.execute(select(Warehouse).where(Warehouse.name == w_data["name"]))).scalar_one_or_none()
             if not existing:

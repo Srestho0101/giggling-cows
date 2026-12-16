@@ -39,6 +39,8 @@ class FeedType(Base, AuditMixin, ArchiveAuditMixin):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     name_bn: Mapped[str] = mapped_column(String(100), nullable=False)
     unit: Mapped[str] = mapped_column(String(20), nullable=False, default="kg")  # kg, bundle, bag, liter
+    feed_category: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)  # roughage, concentrate, supplement
+    dry_matter_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2), nullable=True)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=0.00)
     stock_quantity: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=0.00)
     reorder_level: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=0.00)
@@ -52,7 +54,7 @@ class FeedType(Base, AuditMixin, ArchiveAuditMixin):
 
 class RationRule(Base, AuditMixin):
     __tablename__ = "ration_rules"
-    __table_args__ = (UniqueConstraint("weight_group_id", "feed_type_id", name="uq_ration_group_feed"),)
+    __table_args__ = (UniqueConstraint("weight_group_id", "feed_type_id", "stage", name="uq_ration_group_feed_stage"),)
     ration_rule_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     weight_group_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("cow_weight_groups.weight_group_id", ondelete="CASCADE"), nullable=False)
     feed_type_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("feed_types.feed_type_id", ondelete="CASCADE"), nullable=False)
@@ -67,6 +69,7 @@ class FeedingLog(Base, AuditMixin):
     feeding_log_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     feeding_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     shift: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="confirmed", server_default="confirmed")
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     items: Mapped[List["FeedingLogItem"]] = relationship("FeedingLogItem", cascade="all, delete-orphan")
 
@@ -78,8 +81,10 @@ class FeedingLogItem(Base):
     feed_type_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("feed_types.feed_type_id", ondelete="RESTRICT"), nullable=False)
     planned_kg: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False)
     actual_kg: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False)
+    leftover_kg: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False, default=0, server_default="0")
     unit_cost_snapshot: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     total_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    substituted_for_feed_type_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("feed_types.feed_type_id", ondelete="SET NULL"), nullable=True)
     ration_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
     cost_source: Mapped[str] = mapped_column(String(20), nullable=False, default="stock")
 
@@ -88,7 +93,11 @@ class CowFeedAllocation(Base):
     __tablename__ = "cow_feed_allocations"
     allocation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     feeding_log_item_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("feeding_log_items.feeding_log_item_id", ondelete="CASCADE"), nullable=False, index=True)
+    feeding_log_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("feeding_logs.feeding_log_id", ondelete="CASCADE"), nullable=True, index=True)
     cow_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("cows.cow_id", ondelete="RESTRICT"), nullable=False, index=True)
+    feed_type_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("feed_types.feed_type_id", ondelete="RESTRICT"), nullable=True, index=True)
+    feeding_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True, index=True)
+    shift: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     weight_group_snapshot: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     cow_weight_snapshot: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2), nullable=True)
     allocated_kg: Mapped[Decimal] = mapped_column(Numeric(10, 3), nullable=False)
@@ -123,6 +132,9 @@ class FeedStockEntry(Base, AuditMixin, ArchiveAuditMixin):
     quantity_added: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=0.00)
     total_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0.00)
+    supplier_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("suppliers.supplier_id", ondelete="SET NULL"), nullable=True)
+    supplier_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    deficit_flagged: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 

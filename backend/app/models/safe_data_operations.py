@@ -40,3 +40,16 @@ class FeedingRecordChangeEvent(Base):
     actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
     actor_email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class FeedingLogChangeEvent(Base):
+    """Append-only field-level history for edits to confirmed daily feeding logs."""
+
+    __tablename__ = "feeding_log_change_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    feeding_log_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
+    changes: Mapped[dict] = mapped_column(JSON, nullable=False)
+    actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    actor_email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.health import BreedingRecord, CalvingEvent, Pregnancy, PregnancyReport, Sire
 from app.models.herd import Cow, CowWarehouseHistory, Warehouse, WeightRecord
 from app.schemas.health import CalvingRequest
+from app.services.weight_group_service import default_lowest_weight_group, find_weight_group_for_weight
 
 GESTATION_DAYS = 283
 DRY_OFF_DAYS_BEFORE_CALVING = 60
@@ -438,6 +439,11 @@ async def record_calving_for_pregnancy(
             raise HTTPException(status_code=404, detail="Selected calf shed not found.")
 
         calf_type = calf.cow_type or ("Heifer Calf" if calf.sex == "female" else "Bull Calf")
+        calf_group = (
+            await find_weight_group_for_weight(session, calf.birth_weight_kg)
+            if calf.birth_weight_kg is not None
+            else await default_lowest_weight_group(session)
+        )
         new_calf = Cow(
             current_tag_number=clean_tag,
             sex=calf.sex,
@@ -455,6 +461,9 @@ async def record_calving_for_pregnancy(
             sire_registry_id=sire_reg_id,
             origin_calving_id=calving.calving_id,
             birth_weight_kg=calf.birth_weight_kg,
+            weight_group_id=calf_group.weight_group_id if calf_group else None,
+            weight_source="scale" if calf.birth_weight_kg is not None else "estimate",
+            weight_recorded_at=data.calving_date,
             warehouse_id=calf.warehouse_id,
             status="active",
             gives_milk=False,

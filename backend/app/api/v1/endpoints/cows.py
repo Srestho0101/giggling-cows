@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import List, Optional
 import uuid
@@ -10,12 +10,14 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.database import get_db
 from app.core.security import AuthUser, UserRole, get_current_user, require_roles
+from app.models.feeding import CowFeedAllocation, FeedType, FeedingLog, FeedingLogItem
 from app.models.health import BreedingRecord, CalvingEvent, Pregnancy, Sire
 from app.models.herd import Cow, CowWeightGroup, CowWarehouseHistory, Supplier, Warehouse, WeightRecord
 from app.models.sales import Customer, SalesInvoice, SalesInvoiceLine
 from app.schemas.herd import (
     CowCreate,
     CowDetailRead,
+    CowFeedAllocationRead,
     CowOffspringRead,
     CowOriginContextRead,
     CowPedigreeNode,
@@ -24,7 +26,9 @@ from app.schemas.herd import (
     CowReproductiveSummaryRead,
     CowSaleRecordRead,
     CowUpdate,
+    CowWeightGroupCreate,
     CowWeightGroupRead,
+    CowWeightGroupUpdate,
     CowWarehouseHistoryCreate,
     CowWarehouseHistoryRead,
     SupplierCreate,
@@ -59,6 +63,53 @@ ALLOWED_IMAGE_TYPES = {
 MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024
 
 
+def _dhaka_today() -> date:
+    return datetime.now(ZoneInfo("Asia/Dhaka")).date()
+
+
+def _compute_reweigh_flags(
+    today_local: date,
+    weight_date: Optional[date],
+    weight_source: Optional[str],
+    weight_group: Optional[CowWeightGroup],
+) -> tuple[bool, bool, Optional[str]]:
+    is_stale = weight_date is not None and (today_local - weight_date).days > 60
+    is_growing = weight_group is not None and weight_group.sort_order <= 2
+    if is_stale:
+        return True, True, "growing_group_stale_reweigh" if is_growing else "stale_weight"
+    if weight_date is None and weight_group is not None:
+        return False, True, "unweighed_group_estimate"
+    if weight_source == "estimate" and is_growing:
+        return False, True, "growing_group_estimate"
+    return False, False, None
+
+
+async def _validate_no_weight_group_overlap(
+    db: AsyncSession,
+    min_kg: Decimal,
+    max_kg: Optional[Decimal],
+    exclude_id: Optional[uuid.UUID] = None,
+) -> None:
+    if max_kg is not None and max_kg <= min_kg:
+        raise HTTPException(status_code=422, detail="max_kg must be greater than min_kg.")
+    stmt = select(CowWeightGroup).where(
+        CowWeightGroup.is_active == True,
+        CowWeightGroup.is_archived == False,
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(CowWeightGroup.weight_group_id != exclude_id)
+    existing = (await db.execute(stmt)).scalars().all()
+    for grp in existing:
+        overlaps = (grp.max_kg is None or min_kg < grp.max_kg) and (
+            max_kg is None or grp.min_kg < max_kg
+        )
+        if overlaps:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Weight range overlaps with existing group '{grp.name_en}'.",
+            )
+
+
 async def weight_group_for(db: AsyncSession, weight: Decimal) -> CowWeightGroup:
     stmt = select(CowWeightGroup).where(
         CowWeightGroup.is_active == True,
@@ -74,12 +125,69 @@ async def weight_group_for(db: AsyncSession, weight: Decimal) -> CowWeightGroup:
 
 @router.get("/cow-weight-groups", response_model=List[CowWeightGroupRead])
 async def list_cow_weight_groups(
-    db: AsyncSession = Depends(get_db), current_user: AuthUser = Depends(get_current_user)
+    include_archived: bool = False,
+    include_inactive: bool = False,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
 ):
-    stmt = select(CowWeightGroup).where(
-        CowWeightGroup.is_active == True, CowWeightGroup.is_archived == False
-    ).order_by(CowWeightGroup.sort_order)
+    stmt = select(CowWeightGroup)
+    if not include_archived:
+        stmt = stmt.where(CowWeightGroup.is_archived == False)
+    if not include_inactive:
+        stmt = stmt.where(CowWeightGroup.is_active == True)
+    stmt = stmt.order_by(CowWeightGroup.sort_order, CowWeightGroup.min_kg)
     return list((await db.execute(stmt)).scalars().all())
+
+
+@router.post("/cow-weight-groups", response_model=CowWeightGroupRead, status_code=status.HTTP_201_CREATED)
+async def create_cow_weight_group(
+    data: CowWeightGroupCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER])),
+):
+    if data.is_active:
+        await _validate_no_weight_group_overlap(db, data.min_kg, data.max_kg)
+    group = CowWeightGroup(
+        **data.model_dump(),
+        created_by=current_user.id,
+        updated_by=current_user.id,
+    )
+    db.add(group)
+    await db.commit()
+    await db.refresh(group)
+    return group
+
+
+@router.patch("/cow-weight-groups/{weight_group_id}", response_model=CowWeightGroupRead)
+async def update_cow_weight_group(
+    weight_group_id: uuid.UUID,
+    data: CowWeightGroupUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER])),
+):
+    group = await db.get(CowWeightGroup, weight_group_id)
+    if not group:
+        raise HTTPException(status_code=404, detail="Weight group not found")
+
+    lifecycle_before = capture_lifecycle_state(group)
+    update_dict = data.model_dump(exclude_unset=True)
+    next_min = update_dict.get("min_kg", group.min_kg)
+    next_max = update_dict.get("max_kg") if "max_kg" in update_dict else group.max_kg
+    next_active = update_dict.get("is_active", group.is_active)
+    next_archived = update_dict.get("is_archived", group.is_archived)
+
+    if next_active and not next_archived:
+        await _validate_no_weight_group_overlap(db, next_min, next_max, exclude_id=weight_group_id)
+    elif next_max is not None and next_max <= next_min:
+        raise HTTPException(status_code=422, detail="max_kg must be greater than min_kg.")
+
+    for field, val in update_dict.items():
+        setattr(group, field, val)
+    record_lifecycle_changes(db, group, lifecycle_before, current_user.id, current_user.email)
+    group.updated_by = current_user.id
+    await db.commit()
+    await db.refresh(group)
+    return group
 
 
 # ---------------------- WAREHOUSES ----------------------
@@ -222,6 +330,7 @@ async def update_supplier(
 @router.get("/cows", response_model=List[CowRead])
 async def list_cows(
     warehouse_id: Optional[uuid.UUID] = None,
+    weight_group_id: Optional[uuid.UUID] = None,
     status: Optional[str] = None,
     category: Optional[str] = None,
     sex: Optional[str] = None,
@@ -247,8 +356,21 @@ async def list_cows(
         .correlate(Cow)
         .scalar_subquery()
     )
+    latest_weight_source = (
+        select(WeightRecord.source)
+        .where(WeightRecord.cow_id == Cow.cow_id, WeightRecord.is_archived == False)
+        .order_by(WeightRecord.weigh_date.desc(), WeightRecord.created_at.desc())
+        .limit(1)
+        .correlate(Cow)
+        .scalar_subquery()
+    )
     stmt = (
-        select(Cow, latest_weight.label("latest_weight"), latest_weight_date.label("latest_weight_date"))
+        select(
+            Cow,
+            latest_weight.label("latest_weight"),
+            latest_weight_date.label("latest_weight_date"),
+            latest_weight_source.label("latest_weight_source"),
+        )
         .options(
             joinedload(Cow.warehouse),
             joinedload(Cow.supplier),
@@ -265,6 +387,8 @@ async def list_cows(
 
     if warehouse_id:
         stmt = stmt.where(Cow.warehouse_id == warehouse_id)
+    if weight_group_id:
+        stmt = stmt.where(Cow.weight_group_id == weight_group_id)
     if status:
         stmt = stmt.where(Cow.status == status)
     if category:
@@ -291,8 +415,8 @@ async def list_cows(
     rows = (await db.execute(stmt)).unique().all()
 
     results = []
-    today_local = datetime.now(ZoneInfo("Asia/Dhaka")).date()
-    for c, weight, weight_date in rows:
+    today_local = _dhaka_today()
+    for c, weight, weight_date, weight_source in rows:
         read_obj = CowRead.model_validate(c)
         read_obj.warehouse_name = c.warehouse.name if c.warehouse else None
         read_obj.supplier_name = c.supplier.name if c.supplier else None
@@ -300,13 +424,16 @@ async def list_cows(
         read_obj.sire_tag = c.sire.current_tag_number if c.sire else None
         read_obj.weight_group_name_en = c.weight_group.name_en if c.weight_group else None
         read_obj.weight_group_name_bn = c.weight_group.name_bn if c.weight_group else None
+        read_obj.weight_group_sort_order = c.weight_group.sort_order if c.weight_group else None
         read_obj.latest_weight_kg = weight
-        read_obj.latest_weight_date = weight_date
-        latest_record = (await db.execute(select(WeightRecord).where(
-            WeightRecord.cow_id == c.cow_id, WeightRecord.is_archived == False
-        ).order_by(WeightRecord.weigh_date.desc(), WeightRecord.created_at.desc()).limit(1))).scalar_one_or_none()
-        read_obj.latest_weight_source = latest_record.source if latest_record else None
-        read_obj.weight_is_stale = weight_date is not None and (today_local - weight_date).days > 60
+        read_obj.latest_weight_date = weight_date or c.weight_recorded_at
+        read_obj.latest_weight_source = weight_source or c.weight_source
+        is_stale, needs_prompt, reason = _compute_reweigh_flags(
+            today_local, weight_date, read_obj.latest_weight_source, c.weight_group
+        )
+        read_obj.weight_is_stale = is_stale
+        read_obj.needs_reweigh_prompt = needs_prompt
+        read_obj.reweigh_prompt_reason = reason
         results.append(read_obj)
 
     return results
@@ -364,16 +491,28 @@ async def get_cow_detail(
     detail.sire_tag = cow.sire.current_tag_number if cow.sire else None
     detail.weight_group_name_en = cow.weight_group.name_en if cow.weight_group else None
     detail.weight_group_name_bn = cow.weight_group.name_bn if cow.weight_group else None
+    detail.weight_group_sort_order = cow.weight_group.sort_order if cow.weight_group else None
 
+    today_local = _dhaka_today()
     active_weights = [w for w in cow.weight_records if not w.is_archived]
     if active_weights:
         latest_w = max(active_weights, key=lambda w: (w.weigh_date, w.created_at))
         detail.latest_weight_kg = latest_w.weight_kg
         detail.latest_weight_date = latest_w.weigh_date
         detail.latest_weight_source = latest_w.source
-        detail.weight_is_stale = (datetime.now(ZoneInfo("Asia/Dhaka")).date() - latest_w.weigh_date).days > 60
     else:
         detail.latest_weight_kg = None
+        detail.latest_weight_date = cow.weight_recorded_at
+        detail.latest_weight_source = cow.weight_source
+    is_stale, needs_prompt, reason = _compute_reweigh_flags(
+        today_local,
+        latest_w.weigh_date if active_weights else None,
+        detail.latest_weight_source,
+        cow.weight_group,
+    )
+    detail.weight_is_stale = is_stale
+    detail.needs_reweigh_prompt = needs_prompt
+    detail.reweigh_prompt_reason = reason
 
     sorted_weights = sorted(cow.weight_records, key=lambda w: (w.weigh_date, w.created_at), reverse=True)
     detail.weight_records = [WeightRecordRead.model_validate(w) for w in sorted_weights]
@@ -688,6 +827,63 @@ async def get_cow_detail(
             notes=cow.sale_notes,
         )
 
+    # Estimated feed allocations & daily/monthly feed cost summary
+    alloc_stmt = (
+        select(CowFeedAllocation, FeedingLogItem, FeedingLog, FeedType, CowWeightGroup)
+        .join(FeedingLogItem, FeedingLogItem.feeding_log_item_id == CowFeedAllocation.feeding_log_item_id)
+        .join(FeedingLog, FeedingLog.feeding_log_id == FeedingLogItem.feeding_log_id)
+        .join(FeedType, FeedType.feed_type_id == FeedingLogItem.feed_type_id)
+        .outerjoin(CowWeightGroup, CowWeightGroup.weight_group_id == CowFeedAllocation.weight_group_snapshot)
+        .where(CowFeedAllocation.cow_id == cow_id)
+        .order_by(FeedingLog.feeding_date.desc(), FeedingLog.created_at.desc())
+    )
+    alloc_rows = (await db.execute(alloc_stmt)).all()
+    cutoff_30 = today_local - timedelta(days=30)
+    total_alloc_cost = Decimal("0.00")
+    cost_30d = Decimal("0.00")
+    cost_today = Decimal("0.00")
+    days_with_feed_30d = set()
+    alloc_reads: List[CowFeedAllocationRead] = []
+    for idx, (alloc, item, log, feed, grp) in enumerate(alloc_rows):
+        total_alloc_cost += alloc.allocated_cost
+        if log.feeding_date >= cutoff_30:
+            cost_30d += alloc.allocated_cost
+            days_with_feed_30d.add(log.feeding_date)
+        if log.feeding_date == today_local:
+            cost_today += alloc.allocated_cost
+        if idx < 100:
+            alloc_reads.append(
+                CowFeedAllocationRead(
+                    allocation_id=alloc.allocation_id,
+                    feeding_log_id=log.feeding_log_id,
+                    feeding_log_item_id=item.feeding_log_item_id,
+                    feed_type_id=feed.feed_type_id,
+                    feed_name=feed.name,
+                    feed_name_bn=feed.name_bn,
+                    feeding_date=log.feeding_date,
+                    shift=log.shift,
+                    weight_group_snapshot=alloc.weight_group_snapshot,
+                    weight_group_name_en=grp.name_en if grp else None,
+                    weight_group_name_bn=grp.name_bn if grp else None,
+                    cow_weight_snapshot=alloc.cow_weight_snapshot,
+                    allocated_kg=alloc.allocated_kg,
+                    unit_cost_snapshot=alloc.unit_cost_snapshot,
+                    allocated_cost=alloc.allocated_cost,
+                    cost_source=alloc.cost_source,
+                    is_estimated=True,
+                )
+            )
+    detail.estimated_feed_cost_total = total_alloc_cost.quantize(Decimal("0.01"))
+    detail.estimated_feed_cost_30d = cost_30d.quantize(Decimal("0.01"))
+    detail.estimated_feed_cost_today = cost_today.quantize(Decimal("0.01"))
+    detail.estimated_feed_cost_daily_avg = (
+        (cost_30d / Decimal(len(days_with_feed_30d))).quantize(Decimal("0.01"))
+        if days_with_feed_30d
+        else Decimal("0.00")
+    )
+    detail.feed_cost_is_estimated = True
+    detail.feed_allocations = alloc_reads
+
     return detail
 
 
@@ -722,6 +918,15 @@ async def create_cow(
     if initial_group is None:
         raise HTTPException(status_code=422, detail="A weight group or initial weight is required.")
 
+    effective_weight_source = (
+        data.initial_weight_source
+        if data.initial_weight_kg is not None
+        else (data.weight_source or "estimate")
+    )
+    effective_weight_recorded_at = (
+        data.acquisition_date if data.initial_weight_kg is not None else _dhaka_today()
+    )
+
     cow = Cow(
         current_tag_number=data.current_tag_number,
         sex=data.sex,
@@ -742,6 +947,8 @@ async def create_cow(
         origin_calving_id=data.origin_calving_id,
         birth_weight_kg=data.birth_weight_kg,
         weight_group_id=initial_group.weight_group_id,
+        weight_source=effective_weight_source,
+        weight_recorded_at=effective_weight_recorded_at,
         warehouse_id=data.warehouse_id,
         status=data.status,
         gives_milk=bool(data.gives_milk) if data.sex == "female" and data.status == "active" else False,
@@ -853,6 +1060,13 @@ async def update_cow(
         group = await db.get(CowWeightGroup, group_id)
         if not group or not group.is_active or group.is_archived:
             raise HTTPException(status_code=422, detail="Choose an active weight group.")
+        if group_id != cow.weight_group_id:
+            update_dict.setdefault("weight_source", update_dict.get("weight_source") or "estimate")
+            update_dict["weight_recorded_at"] = _dhaka_today()
+    elif cow.weight_group_id is None:
+        next_status_check = update_dict.get("status", cow.status)
+        if next_status_check == "active" and update_dict.get("is_archived") is not True:
+            raise HTTPException(status_code=422, detail="A cow must have a weight group.")
 
     if update_dict.get("dam_id") == cow_id or update_dict.get("sire_id") == cow_id:
         raise HTTPException(status_code=400, detail="A cow cannot be its own dam or sire.")
@@ -958,6 +1172,7 @@ async def add_cow_weight_record(
         weigh_date=data.weigh_date,
         weight_kg=data.weight_kg,
         source=data.source,
+        notes=data.notes,
         created_by=current_user.id,
         updated_by=current_user.id,
     )
@@ -968,6 +1183,8 @@ async def add_cow_weight_record(
     ).order_by(WeightRecord.weigh_date.desc(), WeightRecord.created_at.desc()).limit(1))).scalar_one_or_none()
     if latest:
         cow.weight_group_id = (await weight_group_for(db, latest.weight_kg)).weight_group_id
+        cow.weight_source = latest.source
+        cow.weight_recorded_at = latest.weigh_date
     cow.updated_by = current_user.id
     await db.commit()
     await db.refresh(weight_record)
@@ -997,6 +1214,8 @@ async def update_cow_weight_record(
     cow = await db.get(Cow, cow_id)
     if latest:
         cow.weight_group_id = (await weight_group_for(db, latest.weight_kg)).weight_group_id
+        cow.weight_source = latest.source
+        cow.weight_recorded_at = latest.weigh_date
         cow.updated_by = current_user.id
     record_lifecycle_changes(db, rec, lifecycle_before, current_user.id, current_user.email)
     rec.updated_by = current_user.id

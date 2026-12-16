@@ -11,6 +11,7 @@ os.environ["DEBUG"] = "True"
 
 from app.core.database import Base, get_db
 from app.main import app
+from app.services.weight_group_service import ensure_default_weight_groups
 
 test_engine = create_async_engine(
     "sqlite+aiosqlite:///:memory:",
@@ -37,6 +38,9 @@ def event_loop():
 async def prepare_database():
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    async with TestSessionLocal() as session:
+        await ensure_default_weight_groups(session)
+        await session.commit()
     yield
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

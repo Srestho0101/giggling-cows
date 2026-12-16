@@ -59,6 +59,7 @@ async def test_soft_delete_and_archival_filtering(client: AsyncClient):
             "acquisition_date": str(date.today()),
             "warehouse_id": wh_act_id,
             "status": "active",
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -127,6 +128,7 @@ async def test_weight_record_update(client: AsyncClient):
             "acquisition_date": str(date.today()),
             "warehouse_id": wh_id,
             "status": "active",
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -228,6 +230,7 @@ async def test_health_and_breeding_updates(client: AsyncClient):
             "acquisition_date": str(date.today()),
             "warehouse_id": wh_id,
             "status": "active",
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
@@ -408,6 +411,7 @@ async def test_milk_production_update_and_voiding(client: AsyncClient):
             "acquisition_date": str(date.today()),
             "warehouse_id": wh_id,
             "status": "active",
+            "initial_weight_kg": 420.0,
         },
         headers=auth_headers,
     )
