@@ -256,8 +256,7 @@ async def test_6_7_10_11_13_snapshots_shifts_dates_and_edit_audit(client: AsyncC
         json={"feeding_date": yesterday, "shift": "morning", "items": [{"feed_type_id": feed["feed_type_id"], "planned_kg": 5, "actual_kg": 5}]},
         headers=AUTH_HEADERS,
     )
-    assert dup_conf.status_code == 201
-    assert dup_conf.json()["duplicate_shift_warning"] is True
+    assert dup_conf.status_code == 409
 
     # 6 & 7. Change weight group and ration today -> yesterday's log and allocation unchanged
     await client.patch(

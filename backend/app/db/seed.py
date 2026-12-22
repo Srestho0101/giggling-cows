@@ -2,7 +2,8 @@ import asyncio
 from datetime import date, timedelta
 from decimal import Decimal
 from sqlalchemy import select
-from app.core.database import async_session_maker
+from app.core.database import async_session_maker, engine
+from app.models import Base
 from app.models.feeding import ExpenseCategory, FeedType, FeedingRecord, Expense
 from app.models.herd import Warehouse, Cow, Supplier, WeightRecord, CowWarehouseHistory
 from app.models.evaluation import MarketPrice, PurchaseEvaluation
@@ -39,6 +40,10 @@ DEFAULT_WAREHOUSES = [
 ]
 
 async def seed_data():
+    if engine.dialect.name == "sqlite":
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
     async with async_session_maker() as session:
         await ensure_default_weight_groups(session)
         for w_data in DEFAULT_WAREHOUSES:
@@ -70,7 +75,7 @@ async def seed_data():
                 session.add(FeedType(category_id=cat.category_id, name=name, name_bn=name_bn, unit=unit, unit_cost=unit_cost))
 
         today = date.today()
-        if not (await session.execute(select(MarketPrice).where(MarketPrice.price_date == today))).scalar_one_or_none():
+        if not (await session.execute(select(MarketPrice).where(MarketPrice.price_date == today))).scalars().first():
             session.add(MarketPrice(price_date=today, price_per_kg_net=Decimal("650.00"), price_basis="dressed_meat", source="Local Cattle Market Average"))
 
         await session.commit()
@@ -210,8 +215,12 @@ async def seed_sample_data():
                 session.add(MilkProduction(cow_id=cow.cow_id, production_date=today-timedelta(days=d), session="morning", liters=Decimal(str(m))))
                 session.add(MilkProduction(cow_id=cow.cow_id, production_date=today-timedelta(days=d), session="evening", liters=Decimal(str(e))))
 
+        existing_price_dates = set((await session.execute(select(MarketPrice.price_date))).scalars())
         for d in range(5):
-            session.add(MarketPrice(price_date=today-timedelta(days=d), price_per_kg_net=Decimal("650")+Decimal(d*2), source="Gabtoli / Local Hat"))
+            price_date = today - timedelta(days=d)
+            if price_date not in existing_price_dates:
+                session.add(MarketPrice(price_date=price_date, price_per_kg_net=Decimal("650")+Decimal(d*2), source="Gabtoli / Local Hat"))
+                existing_price_dates.add(price_date)
         await session.flush()
         prices = (await session.execute(select(MarketPrice).order_by(MarketPrice.price_date.desc()))).scalars().all()
         session.add_all([

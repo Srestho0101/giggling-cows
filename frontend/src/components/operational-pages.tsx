@@ -1108,6 +1108,20 @@ export function ExpensesWorkspace() {
     enabled: tab === "feeding",
     staleTime: 30_000,
   });
+  const confirmedShiftQuery = useQuery({
+    queryKey: ["confirmed-feeding-shift", planDate, feedingShift],
+    queryFn: () =>
+      apiRequest<ConfirmedFeedingLog[]>(
+        apiQuery("/feeding/daily-feeding/logs", {
+          start_date: planDate,
+          end_date: planDate,
+          shift: feedingShift,
+        })
+      ),
+    enabled: tab === "feeding",
+    staleTime: 10_000,
+  });
+  const shiftAlreadyConfirmed = (confirmedShiftQuery.data?.length ?? 0) > 0;
 
   const auditEventsQuery = useQuery({
     queryKey: ["feeding-log-audit", auditLogId],
@@ -1142,6 +1156,10 @@ export function ExpensesWorkspace() {
   async function confirmDailyFeeding(asPlanned = false) {
     const plan = dailyPlanQuery.data;
     if (!plan) return;
+    if (shiftAlreadyConfirmed) {
+      setConfirmError(tr("This date and shift are already confirmed.", "এই তারিখ ও শিফটটি ইতিমধ্যে নিশ্চিত করা হয়েছে।"));
+      return;
+    }
     setConfirmBusy(true);
     setConfirmNotice("");
     setConfirmError("");
@@ -1430,6 +1448,7 @@ export function ExpensesWorkspace() {
             </div>
             {confirmNotice ? <Notice tone="success">{confirmNotice}</Notice> : null}
             {confirmError ? <Notice>{confirmError}</Notice> : null}
+            {shiftAlreadyConfirmed ? <Notice tone="success">{tr("This date and shift are already confirmed. Re-confirming is blocked to prevent duplicate stock deductions.", "এই তারিখ ও শিফটটি ইতিমধ্যে নিশ্চিত করা হয়েছে। মজুদ দুবার কাটার ঝুঁকি এড়াতে পুনরায় নিশ্চিত করা বন্ধ আছে।")}</Notice> : null}
             {dailyPlanQuery.data?.warning ? <Notice>{dailyPlanQuery.data.warning}</Notice> : null}
             {dailyPlanQuery.isLoading ? <p className="py-4 text-center text-[13px] text-muted">{tr("Loading feeding plan…", "খাদ্য পরিকল্পনা লোড হচ্ছে…")}</p> : null}
             {dailyPlanQuery.data && dailyPlanQuery.data.items.length === 0 ? <p className="py-4 text-[13px] text-muted">{tr("No ration rules are configured for this date.", "এই তারিখের জন্য কোনো খাদ্য নিয়ম সেট করা নেই।")}</p> : null}
@@ -1458,7 +1477,7 @@ export function ExpensesWorkspace() {
                 </article>
               ))}
             </div>
-            {(dailyPlanQuery.data?.items.length ?? 0) > 0 ? <div className="flex flex-wrap gap-2"><button type="button" className={btn("primary", "md")} disabled={confirmBusy || Boolean(dailyPlanQuery.data?.active_cows_without_group)} onClick={() => void confirmDailyFeeding(true)}>{confirmBusy ? tr("Saving…", "সংরক্ষণ হচ্ছে…") : tr("Confirm all as planned", "পরিকল্পনা অনুযায়ী নিশ্চিত করুন")}</button><button type="button" className={btn("secondary", "md")} disabled={confirmBusy || Boolean(dailyPlanQuery.data?.active_cows_without_group)} onClick={() => void confirmDailyFeeding(false)}>{tr("Confirm actual quantities", "প্রকৃত পরিমাণ নিশ্চিত করুন")}</button></div> : null}
+            {(dailyPlanQuery.data?.items.length ?? 0) > 0 ? <div className="flex flex-wrap gap-2"><button type="button" className={btn("primary", "md")} disabled={confirmBusy || shiftAlreadyConfirmed || Boolean(dailyPlanQuery.data?.active_cows_without_group)} onClick={() => void confirmDailyFeeding(true)}>{confirmBusy ? tr("Saving…", "সংরক্ষণ হচ্ছে…") : tr("Confirm all as planned", "পরিকল্পনা অনুযায়ী নিশ্চিত করুন")}</button><button type="button" className={btn("secondary", "md")} disabled={confirmBusy || shiftAlreadyConfirmed || Boolean(dailyPlanQuery.data?.active_cows_without_group)} onClick={() => void confirmDailyFeeding(false)}>{tr("Confirm actual quantities", "প্রকৃত পরিমাণ নিশ্চিত করুন")}</button></div> : null}
           </section>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">

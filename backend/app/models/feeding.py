@@ -66,6 +66,7 @@ class RationRule(Base, AuditMixin):
 
 class FeedingLog(Base, AuditMixin):
     __tablename__ = "feeding_logs"
+    __table_args__ = (UniqueConstraint("feeding_date", "shift", name="uq_feeding_log_date_shift"),)
     feeding_log_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     feeding_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     shift: Mapped[str] = mapped_column(String(20), nullable=False)
