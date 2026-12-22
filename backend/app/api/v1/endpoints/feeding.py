@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.exc import IntegrityError
 
 from app.core.database import get_db
 from app.core.security import AuthUser, UserRole, get_current_user, require_roles
@@ -343,6 +344,11 @@ async def confirm_daily_feeding(data: FeedingConfirmationCreate, db: AsyncSessio
     duplicate = (await db.execute(select(FeedingLog.feeding_log_id).where(
         FeedingLog.feeding_date == data.feeding_date, FeedingLog.shift == data.shift
     ).limit(1))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A feeding log already exists for this date and shift.",
+        )
     cows = list((await db.execute(select(Cow).where(Cow.status == "active", Cow.is_archived == False))).scalars().all())
     unassigned = [cow for cow in cows if cow.weight_group_id is None]
     if unassigned:
@@ -475,7 +481,14 @@ async def confirm_daily_feeding(data: FeedingConfirmationCreate, db: AsyncSessio
             "cost_source": cost_source,
             "consumed_cost": total_cost,
         })
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A feeding log already exists for this date and shift.",
+        )
     return {
         "feeding_log_id": log.feeding_log_id,
         "feeding_date": log.feeding_date,
