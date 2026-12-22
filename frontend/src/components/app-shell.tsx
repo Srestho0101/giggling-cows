@@ -10,6 +10,7 @@ import { useWorkspaceDate } from "@/components/workspace-date";
 import { usePreference } from "@/lib/preferences";
 import { apiRequest, apiRoutes } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { FarmMentorChat } from "@/components/farm-mentor-chat";
 
 type AppShellProps = { children: React.ReactNode };
 type ThemeMode = "system" | "light" | "dark";
@@ -43,7 +44,6 @@ const navigation = [
   { href: "/payroll", en: "Payroll", bn: "বেতন", icon: "payroll" },
   { href: "/reports", en: "Reports", bn: "রিপোর্ট", icon: "reports" },
   { href: "/masters", en: "Masters", bn: "মৌলিক তথ্য", icon: "masters" },
-  { href: "/chat", en: "Farm Mentor", bn: "খামার গুরু", icon: "chat" },
 ] as const;
 
 function formatHeaderDate(iso: string, locale: string = "en-GB"): string {
@@ -67,6 +67,7 @@ export function AppShell({ children }: AppShellProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [activeResultIdx, setActiveResultIdx] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const searchInput = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
@@ -74,14 +75,12 @@ export function AppShell({ children }: AppShellProps) {
   const { date, isToday, setDate, shift, reset } = useWorkspaceDate();
 
   const isTodayPage = pathname === "/today" || pathname.startsWith("/today/");
-  const isChatPage = pathname === "/chat" || pathname.startsWith("/chat/");
   const activePage = navigation.find((item) => pathname.startsWith(item.href)) ?? navigation[0];
 
   // Shared dashboard query for health & breeding badges
   const { data: dashboard } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => apiRequest<DashboardData>(apiRoutes.reports.dashboard),
-    enabled: !isChatPage,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -90,7 +89,7 @@ export function AppShell({ children }: AppShellProps) {
   const searchCowsQuery = useQuery({
     queryKey: ["global-cow-search"],
     queryFn: () => apiRequest<SearchCow[]>(`${apiRoutes.herd.cows}?include_archived=true`),
-    enabled: searchOpen && !isChatPage,
+    enabled: searchOpen,
     staleTime: 30_000,
   });
 
@@ -131,7 +130,6 @@ export function AppShell({ children }: AppShellProps) {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        if (pathname === "/chat" || pathname.startsWith("/chat/")) return;
         event.preventDefault();
         setSearchOpen(true);
         setActiveResultIdx(0);
@@ -150,10 +148,6 @@ export function AppShell({ children }: AppShellProps) {
       searchInput.current?.focus();
     }
   }, [searchOpen]);
-
-  useEffect(() => {
-    if (isChatPage) setSearchOpen(false);
-  }, [isChatPage]);
 
   function openCowProfile(cowId: string) {
     setSearchOpen(false);
@@ -408,7 +402,7 @@ export function AppShell({ children }: AppShellProps) {
             )}
 
             {/* Cow Search Trigger */}
-            {!isChatPage && <button
+            <button
               type="button"
               onClick={() => {
                 setSearchOpen(true);
@@ -422,12 +416,30 @@ export function AppShell({ children }: AppShellProps) {
               <kbd className="hidden sm:inline rounded-[4px] border border-line bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-muted">
                 Ctrl K
               </kbd>
-            </button>}
+            </button>
           </div>
         </header>
 
         {/* Page Content */}
         <main id="main-content">{children}</main>
+      </div>
+
+      <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end sm:bottom-6 sm:right-6">
+        {aiOpen && (
+          <section className="mb-3 flex h-[min(680px,calc(100dvh-6rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-overlay" aria-label={tr("AI chat")}>
+            <FarmMentorChat onClose={() => setAiOpen(false)} />
+          </section>
+        )}
+        <button
+          type="button"
+          aria-expanded={aiOpen}
+          aria-label={aiOpen ? tr("Close AI chat") : tr("Open AI chat")}
+          onClick={() => setAiOpen((open) => !open)}
+          className="flex h-14 items-center gap-2 rounded-full bg-accent px-5 text-[14px] font-semibold text-on-accent shadow-overlay transition-colors hover:bg-accent-hover"
+        >
+          <Icon name={aiOpen ? "close" : "chat"} className="size-5" />
+          <span>AI</span>
+        </button>
       </div>
 
       {/* Global Cow Search Modal */}

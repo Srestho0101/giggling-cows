@@ -1,5 +1,5 @@
-import { FarmMentorChat } from "@/components/farm-mentor-chat";
+import { redirect } from "next/navigation";
 
 export default function ChatPage() {
-  return <FarmMentorChat />;
+  redirect("/today");
 }
