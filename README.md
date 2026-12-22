@@ -44,13 +44,26 @@ With no `DATABASE_URL`, the first start creates `backend/cow_farm.db` and builds
 - Docs: http://localhost:8000/api/v1/docs
 - Health: http://localhost:8000/health
 
-Demo data (a small herd, recent milk, invoices, workers) from `backend/` with the venv active:
+Create a local SQLite database with demo data (herd, recent milk, invoices, workers, and operational records) from `backend/` with the venv active:
 
 ```bash
-python -m app.db.seed
+DATABASE_URL=sqlite+aiosqlite:///./cow_farm_local.db python -m app.db.seed
 ```
 
-Start the API once before seeding so the SQLite file exists. Running the seed again does nothing if cow `GC-001` is already there.
+This creates `backend/cow_farm_local.db` and its schema if needed. The seed is safe to rerun; it skips demo records when cow `GC-001` is already present. Start the API against the same database to test the UI:
+
+```bash
+DATABASE_URL=sqlite+aiosqlite:///./cow_farm_local.db uvicorn app.main:app --reload --port 8000
+```
+
+For a separate database that also exercises the current workflows—weight-group feeding plans and stock, milking batches, pregnancy and calving, worker advances, and draft invoices—run this alternate seed from `backend/`:
+
+```bash
+DATABASE_URL=sqlite+aiosqlite:///./cow_farm_workflows.db python -m app.db.seed_workflows
+DATABASE_URL=sqlite+aiosqlite:///./cow_farm_workflows.db uvicorn app.main:app --reload --port 8000
+```
+
+This creates `backend/cow_farm_workflows.db`. It includes the regular demo dataset and adds current-workflow examples. Rerunning it skips the supplemental data when calf `GC-WF-001` is already present.
 
 ```bash
 pytest
