@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.api.v1.endpoints.feeding import confirm_daily_feeding, get_daily_feeding_plan
 from app.core.database import async_session_maker
-from app.core.security import AuthUser, UserRole
+from app.core.security import AuthUser
 from app.db.seed import seed_sample_data
 from app.models.feeding import (
     ExpenseCategory,
@@ -30,12 +30,12 @@ from app.schemas.feeding import FeedingConfirmationCreate, FeedingConfirmationIt
 from app.schemas.health import CalvingCalfCreate, CalvingRequest
 from app.services.breeding_service import record_calving_for_pregnancy
 from app.services.weight_group_service import find_weight_group_for_weight
+from app.services.tenant_setup import ensure_default_farm_context
 
 DEMO_CALF_TAG = "GC-WF-001"
 DEMO_USER = AuthUser(
     id=UUID("00000000-0000-0000-0000-000000000001"),
     email="admin@cowfarm.local",
-    role=UserRole.ADMIN,
 )
 
 
@@ -44,6 +44,7 @@ async def seed_workflows() -> None:
     today = date.today()
 
     async with async_session_maker() as session:
+        await ensure_default_farm_context(session)
         existing_calf = (
             await session.execute(
                 select(Cow)

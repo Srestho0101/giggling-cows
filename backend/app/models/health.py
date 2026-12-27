@@ -5,10 +5,10 @@ from typing import List, Optional
 from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Integer, Numeric, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import ArchiveAuditMixin, AuditMixin, Base
+from app.core.database import ArchiveAuditMixin, AuditMixin, Base, TenantMixin
 
 
-class HealthRecord(Base, AuditMixin, ArchiveAuditMixin):
+class HealthRecord(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "health_records"
 
     health_id: Mapped[uuid.UUID] = mapped_column(
@@ -31,7 +31,7 @@ class HealthRecord(Base, AuditMixin, ArchiveAuditMixin):
     cow: Mapped["Cow"] = relationship("Cow")
 
 
-class Sire(Base, AuditMixin, ArchiveAuditMixin):
+class Sire(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "sires"
 
     sire_id: Mapped[uuid.UUID] = mapped_column(
@@ -53,7 +53,7 @@ class Sire(Base, AuditMixin, ArchiveAuditMixin):
     cow: Mapped[Optional["Cow"]] = relationship("Cow", foreign_keys=[cow_id])
 
 
-class BreedingRecord(Base, AuditMixin, ArchiveAuditMixin):
+class BreedingRecord(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "breeding_records"
 
     breeding_id: Mapped[uuid.UUID] = mapped_column(
@@ -102,7 +102,7 @@ class BreedingRecord(Base, AuditMixin, ArchiveAuditMixin):
     pregnancies: Mapped[List["Pregnancy"]] = relationship("Pregnancy", back_populates="breeding_record")
 
 
-class Pregnancy(Base, AuditMixin, ArchiveAuditMixin):
+class Pregnancy(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "pregnancies"
 
     pregnancy_id: Mapped[uuid.UUID] = mapped_column(
@@ -140,7 +140,7 @@ class Pregnancy(Base, AuditMixin, ArchiveAuditMixin):
     )
 
 
-class PregnancyReport(Base, AuditMixin, ArchiveAuditMixin):
+class PregnancyReport(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "pregnancy_reports"
 
     pregnancy_id: Mapped[uuid.UUID] = mapped_column(
@@ -174,7 +174,7 @@ class PregnancyReport(Base, AuditMixin, ArchiveAuditMixin):
     )
 
 
-class CalvingEvent(Base, AuditMixin, ArchiveAuditMixin):
+class CalvingEvent(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "calving_events"
 
     calving_id: Mapped[uuid.UUID] = mapped_column(

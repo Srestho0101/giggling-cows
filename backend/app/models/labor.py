@@ -5,10 +5,10 @@ from typing import List, Optional
 from sqlalchemy import JSON, Boolean, Date, ForeignKey, Numeric, String, Text, UniqueConstraint, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import ArchiveAuditMixin, AuditMixin, Base, VoidAuditMixin
+from app.core.database import ArchiveAuditMixin, AuditMixin, Base, TenantMixin, VoidAuditMixin
 
 
-class Worker(Base, AuditMixin, ArchiveAuditMixin):
+class Worker(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "workers"
 
     worker_id: Mapped[uuid.UUID] = mapped_column(
@@ -37,7 +37,7 @@ class Worker(Base, AuditMixin, ArchiveAuditMixin):
     )
 
 
-class WorkerAttendance(Base, AuditMixin, ArchiveAuditMixin):
+class WorkerAttendance(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "worker_attendances"
 
     attendance_id: Mapped[uuid.UUID] = mapped_column(
@@ -52,14 +52,19 @@ class WorkerAttendance(Base, AuditMixin, ArchiveAuditMixin):
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     __table_args__ = (
-        UniqueConstraint("worker_id", "attendance_date", name="unique_worker_daily_attendance"),
+        UniqueConstraint(
+            "farm_id",
+            "worker_id",
+            "attendance_date",
+            name="uq_worker_attendance_farm_worker_date",
+        ),
     )
 
     # Relationships
     worker: Mapped["Worker"] = relationship("Worker", back_populates="attendances")
 
 
-class SalaryPayment(Base, AuditMixin, VoidAuditMixin):
+class SalaryPayment(Base, TenantMixin, AuditMixin, VoidAuditMixin):
     __tablename__ = "salary_payments"
 
     payment_id: Mapped[uuid.UUID] = mapped_column(
@@ -84,7 +89,7 @@ class SalaryPayment(Base, AuditMixin, VoidAuditMixin):
     worker: Mapped["Worker"] = relationship("Worker", back_populates="salary_payments")
 
 
-class WorkerAdvance(Base, AuditMixin, VoidAuditMixin):
+class WorkerAdvance(Base, TenantMixin, AuditMixin, VoidAuditMixin):
     __tablename__ = "worker_advances"
 
     advance_id: Mapped[uuid.UUID] = mapped_column(
@@ -103,7 +108,7 @@ class WorkerAdvance(Base, AuditMixin, VoidAuditMixin):
     worker: Mapped["Worker"] = relationship("Worker", back_populates="advances")
 
 
-class MillCharge(Base, AuditMixin, ArchiveAuditMixin, VoidAuditMixin):
+class MillCharge(Base, TenantMixin, AuditMixin, ArchiveAuditMixin, VoidAuditMixin):
     __tablename__ = "mill_charges"
 
     mill_charge_id: Mapped[uuid.UUID] = mapped_column(

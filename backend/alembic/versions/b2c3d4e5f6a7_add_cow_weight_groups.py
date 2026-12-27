@@ -41,10 +41,17 @@ def upgrade() -> None:
     import uuid
     for name_en, name_bn, min_kg, max_kg, order in groups:
         op.execute(sa.text("INSERT INTO cow_weight_groups (weight_group_id,name_en,name_bn,min_kg,max_kg,sort_order,is_active,is_archived) VALUES (:id,:en,:bn,:min,:max,:sort,true,false)").bindparams(id=uuid.uuid4(), en=name_en, bn=name_bn, min=min_kg, max=max_kg, sort=order))
-    op.add_column("cows", sa.Column("weight_group_id", sa.Uuid(), nullable=True))
-    op.create_foreign_key("fk_cows_weight_group", "cows", "cow_weight_groups", ["weight_group_id"], ["weight_group_id"])
+    with op.batch_alter_table("cows") as batch_op:
+        batch_op.add_column(sa.Column("weight_group_id", sa.Uuid(), nullable=True))
+        batch_op.create_foreign_key(
+            "fk_cows_weight_group",
+            "cow_weight_groups",
+            ["weight_group_id"],
+            ["weight_group_id"],
+        )
 
 def downgrade() -> None:
-    op.drop_constraint("fk_cows_weight_group", "cows", type_="foreignkey")
-    op.drop_column("cows", "weight_group_id")
+    with op.batch_alter_table("cows") as batch_op:
+        batch_op.drop_constraint("fk_cows_weight_group", type_="foreignkey")
+        batch_op.drop_column("weight_group_id")
     op.drop_table("cow_weight_groups")

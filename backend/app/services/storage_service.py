@@ -30,6 +30,7 @@ def _extract_object_path(public_url: Optional[str], supabase_url: str, bucket: s
 
 
 async def upload_cow_profile_picture(
+    farm_id: uuid.UUID,
     cow_id: uuid.UUID,
     data: bytes,
     content_type: str,
@@ -38,7 +39,7 @@ async def upload_cow_profile_picture(
 ) -> str:
     supabase_url, service_key, bucket = _require_storage_config()
     version = int(datetime.now(timezone.utc).timestamp())
-    object_path = f"{cow_id}/{version}{ext}"
+    object_path = f"{farm_id}/{cow_id}/{version}{ext}"
     upload_url = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
 
     headers = {

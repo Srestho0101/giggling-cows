@@ -2,14 +2,17 @@ import uuid
 from datetime import date
 from decimal import Decimal
 from typing import List, Optional
-from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Index, JSON, Numeric, String, Text, Uuid, text
+from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, ForeignKeyConstraint, Index, JSON, Numeric, String, Text, UniqueConstraint, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import ArchiveAuditMixin, AuditMixin, Base
+from app.core.database import ArchiveAuditMixin, AuditMixin, Base, TenantMixin
 
 
-class Warehouse(Base, AuditMixin, ArchiveAuditMixin):
+class Warehouse(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "warehouses"
+    __table_args__ = (
+        UniqueConstraint("farm_id", "warehouse_id", name="uq_warehouses_farm_pk"),
+    )
 
     warehouse_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -21,11 +24,15 @@ class Warehouse(Base, AuditMixin, ArchiveAuditMixin):
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     # Relationships
-    cows: Mapped[List["Cow"]] = relationship("Cow", back_populates="warehouse")
+    cows: Mapped[List["Cow"]] = relationship(
+        "Cow",
+        back_populates="warehouse",
+        foreign_keys="Cow.warehouse_id",
+    )
     movements: Mapped[List["CowWarehouseHistory"]] = relationship("CowWarehouseHistory", back_populates="warehouse")
 
 
-class Supplier(Base, AuditMixin, ArchiveAuditMixin):
+class Supplier(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "suppliers"
 
     supplier_id: Mapped[uuid.UUID] = mapped_column(
@@ -40,7 +47,7 @@ class Supplier(Base, AuditMixin, ArchiveAuditMixin):
     cows: Mapped[List["Cow"]] = relationship("Cow", back_populates="supplier")
 
 
-class CowWeightGroup(Base, AuditMixin, ArchiveAuditMixin):
+class CowWeightGroup(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "cow_weight_groups"
     weight_group_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name_en: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -52,7 +59,7 @@ class CowWeightGroup(Base, AuditMixin, ArchiveAuditMixin):
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
-class Cow(Base, AuditMixin, ArchiveAuditMixin):
+class Cow(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "cows"
 
     cow_id: Mapped[uuid.UUID] = mapped_column(
@@ -119,12 +126,27 @@ class Cow(Base, AuditMixin, ArchiveAuditMixin):
             "(acquisition_type != 'born_on_farm')",
             name="check_acquisition_integrity",
         ),
+        UniqueConstraint(
+            "farm_id",
+            "current_tag_number",
+            name="uq_cows_farm_tag_number",
+        ),
+        ForeignKeyConstraint(
+            ["farm_id", "warehouse_id"],
+            ["warehouses.farm_id", "warehouses.warehouse_id"],
+            name="fk_cows_warehouse_tenant",
+            ondelete="RESTRICT",
+        ),
         Index("idx_active_cow_tag", "current_tag_number", unique=False),
     )
 
     # Relationships
     supplier: Mapped[Optional["Supplier"]] = relationship("Supplier", back_populates="cows")
-    warehouse: Mapped["Warehouse"] = relationship("Warehouse", back_populates="cows")
+    warehouse: Mapped["Warehouse"] = relationship(
+        "Warehouse",
+        back_populates="cows",
+        foreign_keys=[warehouse_id],
+    )
     dam: Mapped[Optional["Cow"]] = relationship("Cow", remote_side=[cow_id], foreign_keys=[dam_id])
     sire: Mapped[Optional["Cow"]] = relationship("Cow", remote_side=[cow_id], foreign_keys=[sire_id])
     
@@ -133,7 +155,7 @@ class Cow(Base, AuditMixin, ArchiveAuditMixin):
     weight_group: Mapped[Optional["CowWeightGroup"]] = relationship("CowWeightGroup")
 
 
-class CowWarehouseHistory(Base, AuditMixin):
+class CowWarehouseHistory(Base, TenantMixin, AuditMixin):
     __tablename__ = "cow_warehouse_histories"
 
     movement_id: Mapped[uuid.UUID] = mapped_column(
@@ -154,7 +176,7 @@ class CowWarehouseHistory(Base, AuditMixin):
     warehouse: Mapped["Warehouse"] = relationship("Warehouse", back_populates="movements")
 
 
-class WeightRecord(Base, AuditMixin, ArchiveAuditMixin):
+class WeightRecord(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "weight_records"
 
     weight_id: Mapped[uuid.UUID] = mapped_column(

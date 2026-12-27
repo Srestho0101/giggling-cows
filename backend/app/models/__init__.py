@@ -7,6 +7,7 @@ from app.models.health import BreedingRecord, CalvingEvent, HealthRecord, Pregna
 from app.models.sales import Customer, MilkProduction, MilkProductionBatch, SalePayment, SalesInvoice, SalesInvoiceLine
 from app.models.safe_data_operations import FeedingRecordChangeEvent, SafeDataOperationEvent
 from app.models.simple_cow import SimpleCow
+from app.models.tenant import Farm, FarmMembership
 
 __all__ = [
     "Base",
@@ -48,4 +49,6 @@ __all__ = [
     "SafeDataOperationEvent",
     "FeedingRecordChangeEvent",
     "SimpleCow",
+    "Farm",
+    "FarmMembership",
 ]

@@ -1,6 +1,28 @@
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 // const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "https://giggling-cows.onrender.com").replace(/\/$/, "");
 const API_PREFIX = "/api/v1";
+const DEV_TOKEN_KEY = "cow-farm-dev-token";
+
+async function getBrowserAccessToken(): Promise<string | undefined> {
+  if (typeof window === "undefined") return undefined;
+  if (process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN === "true") {
+    const devToken = window.sessionStorage.getItem(DEV_TOKEN_KEY);
+    if (devToken) return devToken;
+  }
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !(
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    )
+  ) {
+    return undefined;
+  }
+  const { getSupabaseBrowserClient } = await import("@/lib/supabase");
+  const { data, error } = await getSupabaseBrowserClient().auth.getSession();
+  if (error) throw error;
+  return data.session?.access_token;
+}
 
 export type ApiRequestOptions = Omit<RequestInit, "body"> & {
   body?: unknown;
@@ -47,11 +69,12 @@ const REQUEST_TIMEOUT_MS = 25_000;
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const { accessToken, headers, body, signal, retryOnce, ...requestOptions } = options;
   const requestHeaders = new Headers(headers);
+  const bearerToken = accessToken ?? await getBrowserAccessToken();
 
   if (body !== undefined && !requestHeaders.has("Content-Type")) {
     requestHeaders.set("Content-Type", "application/json");
   }
-  if (accessToken) requestHeaders.set("Authorization", `Bearer ${accessToken}`);
+  if (bearerToken) requestHeaders.set("Authorization", `Bearer ${bearerToken}`);
 
   const method = (requestOptions.method ?? "GET").toUpperCase();
   const isIdempotent = ["GET", "HEAD", "OPTIONS", "PUT", "DELETE"].includes(method) || retryOnce === true;
@@ -122,7 +145,8 @@ export async function apiUpload<T>(
 ): Promise<T> {
   const { accessToken, headers, method = "POST", ...requestOptions } = options;
   const requestHeaders = new Headers(headers);
-  if (accessToken) requestHeaders.set("Authorization", `Bearer ${accessToken}`);
+  const bearerToken = accessToken ?? await getBrowserAccessToken();
+  if (bearerToken) requestHeaders.set("Authorization", `Bearer ${bearerToken}`);
 
   const response = await fetch(apiUrl(path), {
     ...requestOptions,

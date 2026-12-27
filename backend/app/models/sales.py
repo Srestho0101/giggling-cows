@@ -5,10 +5,10 @@ from typing import List, Optional
 from sqlalchemy import Boolean, Date, ForeignKey, Numeric, String, Text, Uuid, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import ArchiveAuditMixin, AuditMixin, Base, VoidAuditMixin
+from app.core.database import ArchiveAuditMixin, AuditMixin, Base, TenantMixin, VoidAuditMixin
 
 
-class MilkProduction(Base, AuditMixin, ArchiveAuditMixin, VoidAuditMixin):
+class MilkProduction(Base, TenantMixin, AuditMixin, ArchiveAuditMixin, VoidAuditMixin):
     __tablename__ = "milk_productions"
 
     milk_id: Mapped[uuid.UUID] = mapped_column(
@@ -31,7 +31,7 @@ class MilkProduction(Base, AuditMixin, ArchiveAuditMixin, VoidAuditMixin):
     cow: Mapped["Cow"] = relationship("Cow")
 
 
-class MilkProductionBatch(Base, AuditMixin, VoidAuditMixin):
+class MilkProductionBatch(Base, TenantMixin, AuditMixin, VoidAuditMixin):
     __tablename__ = "milk_production_batches"
 
     batch_id: Mapped[uuid.UUID] = mapped_column(
@@ -48,7 +48,7 @@ class MilkProductionBatch(Base, AuditMixin, VoidAuditMixin):
     )
 
 
-class Customer(Base, AuditMixin, ArchiveAuditMixin):
+class Customer(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "customers"
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
@@ -65,13 +65,20 @@ class Customer(Base, AuditMixin, ArchiveAuditMixin):
     invoices: Mapped[List["SalesInvoice"]] = relationship("SalesInvoice", back_populates="customer")
 
 
-class SalesInvoice(Base, AuditMixin, VoidAuditMixin):
+class SalesInvoice(Base, TenantMixin, AuditMixin, VoidAuditMixin):
     __tablename__ = "sales_invoices"
+    __table_args__ = (
+        UniqueConstraint(
+            "farm_id",
+            "invoice_number",
+            name="uq_sales_invoices_farm_invoice_number",
+        ),
+    )
 
     invoice_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    invoice_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    invoice_number: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     customer_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("customers.customer_id", ondelete="RESTRICT"), nullable=False
     )
@@ -97,7 +104,7 @@ class SalesInvoice(Base, AuditMixin, VoidAuditMixin):
     )
 
 
-class SalesInvoiceLine(Base, AuditMixin):
+class SalesInvoiceLine(Base, TenantMixin, AuditMixin):
     __tablename__ = "sales_invoice_lines"
 
     line_id: Mapped[uuid.UUID] = mapped_column(
@@ -122,7 +129,7 @@ class SalesInvoiceLine(Base, AuditMixin):
     cow: Mapped[Optional["Cow"]] = relationship("Cow")
 
 
-class SalePayment(Base, AuditMixin, VoidAuditMixin):
+class SalePayment(Base, TenantMixin, AuditMixin, VoidAuditMixin):
     __tablename__ = "sale_payments"
 
     payment_id: Mapped[uuid.UUID] = mapped_column(

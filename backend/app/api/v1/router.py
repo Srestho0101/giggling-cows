@@ -1,4 +1,5 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.core.security import get_farm_context
 from app.api.v1.endpoints import (
     audit,
     auth,
@@ -13,7 +14,7 @@ from app.api.v1.endpoints import (
     simple_cows,
 )
 
-api_router = APIRouter()
+api_router = APIRouter(dependencies=[Depends(get_farm_context)])
 
 api_router.include_router(audit.router, prefix="/audit", tags=["Audit History"])
 api_router.include_router(auth.router, prefix="/auth", tags=["Authentication & Profile"])

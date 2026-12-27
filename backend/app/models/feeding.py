@@ -6,10 +6,10 @@ from sqlalchemy import Boolean, Date, DateTime, ForeignKey, JSON, Numeric, Strin
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import UniqueConstraint
 
-from app.core.database import ArchiveAuditMixin, AuditMixin, Base, VoidAuditMixin
+from app.core.database import ArchiveAuditMixin, AuditMixin, Base, TenantMixin, VoidAuditMixin
 
 
-class ExpenseCategory(Base, AuditMixin, ArchiveAuditMixin):
+class ExpenseCategory(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "expense_categories"
 
     category_id: Mapped[uuid.UUID] = mapped_column(
@@ -27,7 +27,7 @@ class ExpenseCategory(Base, AuditMixin, ArchiveAuditMixin):
     expenses: Mapped[List["Expense"]] = relationship("Expense", back_populates="category")
 
 
-class FeedType(Base, AuditMixin, ArchiveAuditMixin):
+class FeedType(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "feed_types"
 
     feed_type_id: Mapped[uuid.UUID] = mapped_column(
@@ -52,7 +52,7 @@ class FeedType(Base, AuditMixin, ArchiveAuditMixin):
     stock_entries: Mapped[List["FeedStockEntry"]] = relationship("FeedStockEntry", back_populates="feed_type")
 
 
-class RationRule(Base, AuditMixin):
+class RationRule(Base, TenantMixin, AuditMixin):
     __tablename__ = "ration_rules"
     __table_args__ = (UniqueConstraint("weight_group_id", "feed_type_id", "stage", name="uq_ration_group_feed_stage"),)
     ration_rule_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -64,9 +64,16 @@ class RationRule(Base, AuditMixin):
     stage: Mapped[str] = mapped_column(String(20), nullable=False, default="all")
 
 
-class FeedingLog(Base, AuditMixin):
+class FeedingLog(Base, TenantMixin, AuditMixin):
     __tablename__ = "feeding_logs"
-    __table_args__ = (UniqueConstraint("feeding_date", "shift", name="uq_feeding_log_date_shift"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "farm_id",
+            "feeding_date",
+            "shift",
+            name="uq_feeding_log_farm_date_shift",
+        ),
+    )
     feeding_log_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     feeding_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     shift: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -75,7 +82,7 @@ class FeedingLog(Base, AuditMixin):
     items: Mapped[List["FeedingLogItem"]] = relationship("FeedingLogItem", cascade="all, delete-orphan")
 
 
-class FeedingLogItem(Base):
+class FeedingLogItem(Base, TenantMixin):
     __tablename__ = "feeding_log_items"
     feeding_log_item_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     feeding_log_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("feeding_logs.feeding_log_id", ondelete="CASCADE"), nullable=False)
@@ -90,7 +97,7 @@ class FeedingLogItem(Base):
     cost_source: Mapped[str] = mapped_column(String(20), nullable=False, default="stock")
 
 
-class CowFeedAllocation(Base):
+class CowFeedAllocation(Base, TenantMixin):
     __tablename__ = "cow_feed_allocations"
     allocation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     feeding_log_item_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("feeding_log_items.feeding_log_item_id", ondelete="CASCADE"), nullable=False, index=True)
@@ -107,7 +114,7 @@ class CowFeedAllocation(Base):
     cost_source: Mapped[str] = mapped_column(String(20), nullable=False, default="stock")
 
 
-class FeedStockMovement(Base):
+class FeedStockMovement(Base, TenantMixin):
     __tablename__ = "feed_stock_movements"
     movement_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     feed_type_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("feed_types.feed_type_id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -120,7 +127,7 @@ class FeedStockMovement(Base):
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
 
 
-class FeedStockEntry(Base, AuditMixin, ArchiveAuditMixin):
+class FeedStockEntry(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "feed_stock_entries"
 
     stock_entry_id: Mapped[uuid.UUID] = mapped_column(
@@ -143,7 +150,7 @@ class FeedStockEntry(Base, AuditMixin, ArchiveAuditMixin):
     feed_type: Mapped["FeedType"] = relationship("FeedType", back_populates="stock_entries")
 
 
-class FeedingRecord(Base, AuditMixin, ArchiveAuditMixin):
+class FeedingRecord(Base, TenantMixin, AuditMixin, ArchiveAuditMixin):
     __tablename__ = "feeding_records"
 
     feeding_id: Mapped[uuid.UUID] = mapped_column(
@@ -166,7 +173,7 @@ class FeedingRecord(Base, AuditMixin, ArchiveAuditMixin):
     cow: Mapped[Optional["Cow"]] = relationship("Cow")
 
 
-class Expense(Base, AuditMixin, ArchiveAuditMixin, VoidAuditMixin):
+class Expense(Base, TenantMixin, AuditMixin, ArchiveAuditMixin, VoidAuditMixin):
     __tablename__ = "expenses"
 
     expense_id: Mapped[uuid.UUID] = mapped_column(

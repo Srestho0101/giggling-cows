@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.database import get_db
-from app.core.security import AuthUser, UserRole, get_current_user, require_roles
+from app.core.security import AuthUser, FarmContext, UserRole, get_current_user, get_farm_context, require_roles
 from app.models.feeding import CowFeedAllocation, FeedType, FeedingLog, FeedingLogItem
 from app.models.health import BreedingRecord, CalvingEvent, Pregnancy, Sire
 from app.models.herd import Cow, CowWeightGroup, CowWarehouseHistory, Supplier, Warehouse, WeightRecord
@@ -479,6 +479,7 @@ async def get_cow_detail(
             selectinload(Cow.weight_records),
         )
         .where(Cow.cow_id == cow_id)
+        .execution_options(populate_existing=True)
     )
     cow = (await db.execute(stmt)).scalar_one_or_none()
     if not cow:
@@ -1300,6 +1301,7 @@ async def upload_cow_profile_picture(
     cow_id: uuid.UUID,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
+    context: FarmContext = Depends(get_farm_context),
     current_user: AuthUser = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER, UserRole.DATA_ENTRY])),
 ):
     cow = await db.get(Cow, cow_id)
@@ -1321,6 +1323,7 @@ async def upload_cow_profile_picture(
         raise HTTPException(status_code=400, detail="Profile picture must be 5 MB or smaller.")
 
     cow.profile_picture_url = await upload_profile_picture_to_storage(
+        farm_id=context.farm_id,
         cow_id=cow_id,
         data=data,
         content_type=content_type,

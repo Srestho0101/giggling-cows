@@ -1,9 +1,10 @@
 import uuid
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import AsyncGenerator
-from sqlalchemy import DateTime, Uuid, func
+from sqlalchemy import DateTime, ForeignKey, Uuid, event, func
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, with_loader_criteria
 
 from app.core.config import settings
 
@@ -38,6 +39,65 @@ async_session_maker = async_sessionmaker(
 
 class Base(DeclarativeBase):
     pass
+
+
+tenant_farm_id: ContextVar[uuid.UUID | None] = ContextVar(
+    "tenant_farm_id",
+    default=None,
+)
+
+
+class TenantMixin:
+    farm_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("farms.farm_id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+
+@event.listens_for(AsyncSession.sync_session_class, "do_orm_execute")
+def scope_orm_reads(execute_state):
+    farm_id = execute_state.session.info.get("tenant_farm_id", tenant_farm_id.get())
+
+    if execute_state.is_select:
+        execute_state.statement = execute_state.statement.options(
+            with_loader_criteria(
+                TenantMixin,
+                lambda cls: cls.farm_id == farm_id
+                if farm_id is not None
+                else cls.farm_id.is_(None),
+                include_aliases=True,
+            )
+        )
+        return
+
+    if execute_state.is_update or execute_state.is_delete:
+        table = getattr(execute_state.statement, "table", None)
+        if table is not None and "farm_id" in table.c:
+            predicate = (
+                table.c.farm_id == farm_id
+                if farm_id is not None
+                else table.c.farm_id.is_(None)
+            )
+            execute_state.statement = execute_state.statement.where(predicate)
+
+
+@event.listens_for(AsyncSession.sync_session_class, "before_flush")
+def assign_and_verify_tenant(session, flush_context, instances):
+    farm_id = session.info.get("tenant_farm_id", tenant_farm_id.get())
+
+    for obj in list(session.new) + list(session.dirty) + list(session.deleted):
+        if not isinstance(obj, TenantMixin):
+            continue
+        if obj in session.new:
+            if farm_id is None:
+                raise ValueError("Farm context is required for tenant-owned records")
+            obj.farm_id = farm_id
+        elif farm_id is None:
+            raise ValueError("Farm context is required for tenant-owned records")
+        elif obj.farm_id != farm_id:
+            raise ValueError("Cross-farm record mutation is forbidden")
 
 
 class TimestampMixin:

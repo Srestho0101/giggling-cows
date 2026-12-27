@@ -11,9 +11,11 @@ import { usePreference } from "@/lib/preferences";
 import { apiRequest, apiRoutes } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { FarmMentorChat } from "@/components/farm-mentor-chat";
+import { getSupabaseBrowserClient, hasSupabaseConfig } from "@/lib/supabase";
 
 type AppShellProps = { children: React.ReactNode };
 type ThemeMode = "system" | "light" | "dark";
+const DEV_TOKEN_KEY = "cow-farm-dev-token";
 
 type DashboardData = {
   alerts?: { id: string; item_type?: string }[];
@@ -68,11 +70,25 @@ export function AppShell({ children }: AppShellProps) {
   const [activeResultIdx, setActiveResultIdx] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
 
   const searchInput = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
   const { date, isToday, setDate, shift, reset } = useWorkspaceDate();
+
+  async function signOut() {
+    setSignOutError("");
+    window.sessionStorage.removeItem(DEV_TOKEN_KEY);
+    if (hasSupabaseConfig()) {
+      const { error } = await getSupabaseBrowserClient().auth.signOut();
+      if (error) {
+        setSignOutError(error.message);
+        return;
+      }
+    }
+    router.replace("/login");
+  }
 
   const isTodayPage = pathname === "/today" || pathname.startsWith("/today/");
   const activePage = navigation.find((item) => pathname.startsWith(item.href)) ?? navigation[0];
@@ -325,6 +341,14 @@ export function AppShell({ children }: AppShellProps) {
               <span>{tr("Dark")}</span>
             </button>
           </div>
+          {signOutError && <p className="text-xs text-warn">{signOutError}</p>}
+          <button
+            type="button"
+            className="w-full rounded-[6px] px-3 py-2 text-left text-xs font-medium text-nav-ink hover:bg-white/5 hover:text-nav-ink-hi"
+            onClick={() => void signOut()}
+          >
+            Sign out
+          </button>
         </div>
       </aside>
 

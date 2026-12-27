@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/app-shell";
+import { AuthGate } from "@/components/auth-gate";
 import { WorkspaceDateProvider } from "@/components/workspace-date";
 
 export default function WorkspaceLayout({
@@ -7,8 +8,10 @@ export default function WorkspaceLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <WorkspaceDateProvider>
-      <AppShell>{children}</AppShell>
-    </WorkspaceDateProvider>
+    <AuthGate>
+      <WorkspaceDateProvider>
+        <AppShell>{children}</AppShell>
+      </WorkspaceDateProvider>
+    </AuthGate>
   );
 }

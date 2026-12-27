@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from sqlalchemy import select
 from app.core.database import async_session_maker, engine
+from app.services.tenant_setup import ensure_default_farm_context
 from app.models import Base
 from app.models.feeding import ExpenseCategory, FeedType, FeedingRecord, Expense
 from app.models.herd import Warehouse, Cow, Supplier, WeightRecord, CowWarehouseHistory
@@ -45,6 +46,7 @@ async def seed_data():
             await conn.run_sync(Base.metadata.create_all)
 
     async with async_session_maker() as session:
+        await ensure_default_farm_context(session)
         await ensure_default_weight_groups(session)
         for w_data in DEFAULT_WAREHOUSES:
             existing = (await session.execute(select(Warehouse).where(Warehouse.name == w_data["name"]))).scalar_one_or_none()
@@ -86,6 +88,7 @@ async def seed_sample_data():
     await seed_data()
     today = date.today()
     async with async_session_maker() as session:
+        await ensure_default_farm_context(session)
         if (await session.execute(select(Cow).where(Cow.current_tag_number == "GC-001"))).scalar_one_or_none():
             print("Demo data already exists; skipping.")
             return

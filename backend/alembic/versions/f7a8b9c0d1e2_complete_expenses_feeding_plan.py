@@ -23,86 +23,101 @@ def upgrade() -> None:
     op.add_column("feed_types", sa.Column("feed_category", sa.String(30), nullable=True))
     op.add_column("feed_types", sa.Column("dry_matter_pct", sa.Numeric(5, 2), nullable=True))
 
-    op.drop_constraint("uq_ration_group_feed", "ration_rules", type_="unique")
-    op.create_unique_constraint(
-        "uq_ration_group_feed_stage",
-        "ration_rules",
-        ["weight_group_id", "feed_type_id", "stage"],
-    )
+    with op.batch_alter_table("ration_rules") as batch_op:
+        batch_op.drop_constraint("uq_ration_group_feed", type_="unique")
+        batch_op.create_unique_constraint(
+            "uq_ration_group_feed_stage",
+            ["weight_group_id", "feed_type_id", "stage"],
+        )
 
     op.add_column(
         "feeding_logs",
         sa.Column("status", sa.String(20), nullable=False, server_default="confirmed"),
     )
-    op.add_column(
-        "feeding_log_items",
-        sa.Column("leftover_kg", sa.Numeric(10, 3), nullable=False, server_default="0"),
-    )
-    op.add_column(
-        "feeding_log_items",
-        sa.Column("substituted_for_feed_type_id", sa.Uuid(), nullable=True),
-    )
-    op.create_foreign_key(
-        "fk_feeding_log_items_substituted_for",
-        "feeding_log_items",
-        "feed_types",
-        ["substituted_for_feed_type_id"],
-        ["feed_type_id"],
-        ondelete="SET NULL",
-    )
+    with op.batch_alter_table("feeding_log_items") as batch_op:
+        batch_op.add_column(
+            sa.Column("leftover_kg", sa.Numeric(10, 3), nullable=False, server_default="0")
+        )
+        batch_op.add_column(
+            sa.Column("substituted_for_feed_type_id", sa.Uuid(), nullable=True)
+        )
+        batch_op.create_foreign_key(
+            "fk_feeding_log_items_substituted_for",
+            "feed_types",
+            ["substituted_for_feed_type_id"],
+            ["feed_type_id"],
+            ondelete="SET NULL",
+        )
 
-    op.add_column("cow_feed_allocations", sa.Column("feeding_log_id", sa.Uuid(), nullable=True))
-    op.add_column("cow_feed_allocations", sa.Column("feed_type_id", sa.Uuid(), nullable=True))
-    op.add_column("cow_feed_allocations", sa.Column("feeding_date", sa.Date(), nullable=True))
-    op.add_column("cow_feed_allocations", sa.Column("shift", sa.String(20), nullable=True))
-    op.create_foreign_key(
-        "fk_cow_feed_allocations_log",
-        "cow_feed_allocations",
-        "feeding_logs",
-        ["feeding_log_id"],
-        ["feeding_log_id"],
-        ondelete="CASCADE",
-    )
-    op.create_foreign_key(
-        "fk_cow_feed_allocations_feed_type",
-        "cow_feed_allocations",
-        "feed_types",
-        ["feed_type_id"],
-        ["feed_type_id"],
-        ondelete="RESTRICT",
-    )
+    with op.batch_alter_table("cow_feed_allocations") as batch_op:
+        batch_op.add_column(sa.Column("feeding_log_id", sa.Uuid(), nullable=True))
+        batch_op.add_column(sa.Column("feed_type_id", sa.Uuid(), nullable=True))
+        batch_op.add_column(sa.Column("feeding_date", sa.Date(), nullable=True))
+        batch_op.add_column(sa.Column("shift", sa.String(20), nullable=True))
+        batch_op.create_foreign_key(
+            "fk_cow_feed_allocations_log",
+            "feeding_logs",
+            ["feeding_log_id"],
+            ["feeding_log_id"],
+            ondelete="CASCADE",
+        )
+        batch_op.create_foreign_key(
+            "fk_cow_feed_allocations_feed_type",
+            "feed_types",
+            ["feed_type_id"],
+            ["feed_type_id"],
+            ondelete="RESTRICT",
+        )
     op.create_index("ix_cow_feed_allocations_feeding_log_id", "cow_feed_allocations", ["feeding_log_id"])
     op.create_index("ix_cow_feed_allocations_feed_type_id", "cow_feed_allocations", ["feed_type_id"])
     op.create_index("ix_cow_feed_allocations_feeding_date", "cow_feed_allocations", ["feeding_date"])
 
     # Backfill denormalized allocation fields from feeding_log_items & feeding_logs
-    op.execute(
-        sa.text(
-            "UPDATE cow_feed_allocations cfa "
-            "SET feeding_log_id = fli.feeding_log_id, "
-            "    feed_type_id = fli.feed_type_id, "
-            "    feeding_date = fl.feeding_date, "
-            "    shift = fl.shift "
-            "FROM feeding_log_items fli "
-            "JOIN feeding_logs fl ON fl.feeding_log_id = fli.feeding_log_id "
-            "WHERE cfa.feeding_log_item_id = fli.feeding_log_item_id"
+    if op.get_bind().dialect.name == "sqlite":
+        op.execute(
+            sa.text(
+                "UPDATE cow_feed_allocations SET "
+                "feeding_log_id = (SELECT fli.feeding_log_id FROM feeding_log_items fli "
+                "WHERE fli.feeding_log_item_id = cow_feed_allocations.feeding_log_item_id), "
+                "feed_type_id = (SELECT fli.feed_type_id FROM feeding_log_items fli "
+                "WHERE fli.feeding_log_item_id = cow_feed_allocations.feeding_log_item_id), "
+                "feeding_date = (SELECT fl.feeding_date FROM feeding_log_items fli "
+                "JOIN feeding_logs fl ON fl.feeding_log_id = fli.feeding_log_id "
+                "WHERE fli.feeding_log_item_id = cow_feed_allocations.feeding_log_item_id), "
+                "shift = (SELECT fl.shift FROM feeding_log_items fli "
+                "JOIN feeding_logs fl ON fl.feeding_log_id = fli.feeding_log_id "
+                "WHERE fli.feeding_log_item_id = cow_feed_allocations.feeding_log_item_id) "
+                "WHERE EXISTS (SELECT 1 FROM feeding_log_items fli "
+                "WHERE fli.feeding_log_item_id = cow_feed_allocations.feeding_log_item_id)"
+            )
         )
-    )
+    else:
+        op.execute(
+            sa.text(
+                "UPDATE cow_feed_allocations cfa "
+                "SET feeding_log_id = fli.feeding_log_id, "
+                "    feed_type_id = fli.feed_type_id, "
+                "    feeding_date = fl.feeding_date, "
+                "    shift = fl.shift "
+                "FROM feeding_log_items fli "
+                "JOIN feeding_logs fl ON fl.feeding_log_id = fli.feeding_log_id "
+                "WHERE cfa.feeding_log_item_id = fli.feeding_log_item_id"
+            )
+        )
 
-    op.add_column("feed_stock_entries", sa.Column("supplier_id", sa.Uuid(), nullable=True))
-    op.add_column("feed_stock_entries", sa.Column("supplier_name", sa.String(150), nullable=True))
-    op.add_column(
-        "feed_stock_entries",
-        sa.Column("deficit_flagged", sa.Boolean(), nullable=False, server_default=sa.false()),
-    )
-    op.create_foreign_key(
-        "fk_feed_stock_entries_supplier",
-        "feed_stock_entries",
-        "suppliers",
-        ["supplier_id"],
-        ["supplier_id"],
-        ondelete="SET NULL",
-    )
+    with op.batch_alter_table("feed_stock_entries") as batch_op:
+        batch_op.add_column(sa.Column("supplier_id", sa.Uuid(), nullable=True))
+        batch_op.add_column(sa.Column("supplier_name", sa.String(150), nullable=True))
+        batch_op.add_column(
+            sa.Column("deficit_flagged", sa.Boolean(), nullable=False, server_default=sa.false())
+        )
+        batch_op.create_foreign_key(
+            "fk_feed_stock_entries_supplier",
+            "suppliers",
+            ["supplier_id"],
+            ["supplier_id"],
+            ondelete="SET NULL",
+        )
 
     op.create_table(
         "feeding_log_change_events",
@@ -124,28 +139,35 @@ def downgrade() -> None:
     op.drop_index("ix_feeding_log_change_events_feeding_log_id", table_name="feeding_log_change_events")
     op.drop_table("feeding_log_change_events")
 
-    op.drop_constraint("fk_feed_stock_entries_supplier", "feed_stock_entries", type_="foreignkey")
-    op.drop_column("feed_stock_entries", "deficit_flagged")
-    op.drop_column("feed_stock_entries", "supplier_name")
-    op.drop_column("feed_stock_entries", "supplier_id")
+    with op.batch_alter_table("feed_stock_entries") as batch_op:
+        batch_op.drop_constraint("fk_feed_stock_entries_supplier", type_="foreignkey")
+        batch_op.drop_column("deficit_flagged")
+        batch_op.drop_column("supplier_name")
+        batch_op.drop_column("supplier_id")
 
     op.drop_index("ix_cow_feed_allocations_feeding_date", table_name="cow_feed_allocations")
     op.drop_index("ix_cow_feed_allocations_feed_type_id", table_name="cow_feed_allocations")
     op.drop_index("ix_cow_feed_allocations_feeding_log_id", table_name="cow_feed_allocations")
-    op.drop_constraint("fk_cow_feed_allocations_feed_type", "cow_feed_allocations", type_="foreignkey")
-    op.drop_constraint("fk_cow_feed_allocations_log", "cow_feed_allocations", type_="foreignkey")
-    op.drop_column("cow_feed_allocations", "shift")
-    op.drop_column("cow_feed_allocations", "feeding_date")
-    op.drop_column("cow_feed_allocations", "feed_type_id")
-    op.drop_column("cow_feed_allocations", "feeding_log_id")
+    with op.batch_alter_table("cow_feed_allocations") as batch_op:
+        batch_op.drop_constraint("fk_cow_feed_allocations_feed_type", type_="foreignkey")
+        batch_op.drop_constraint("fk_cow_feed_allocations_log", type_="foreignkey")
+        batch_op.drop_column("shift")
+        batch_op.drop_column("feeding_date")
+        batch_op.drop_column("feed_type_id")
+        batch_op.drop_column("feeding_log_id")
 
-    op.drop_constraint("fk_feeding_log_items_substituted_for", "feeding_log_items", type_="foreignkey")
-    op.drop_column("feeding_log_items", "substituted_for_feed_type_id")
-    op.drop_column("feeding_log_items", "leftover_kg")
+    with op.batch_alter_table("feeding_log_items") as batch_op:
+        batch_op.drop_constraint("fk_feeding_log_items_substituted_for", type_="foreignkey")
+        batch_op.drop_column("substituted_for_feed_type_id")
+        batch_op.drop_column("leftover_kg")
     op.drop_column("feeding_logs", "status")
 
-    op.drop_constraint("uq_ration_group_feed_stage", "ration_rules", type_="unique")
-    op.create_unique_constraint("uq_ration_group_feed", "ration_rules", ["weight_group_id", "feed_type_id"])
+    with op.batch_alter_table("ration_rules") as batch_op:
+        batch_op.drop_constraint("uq_ration_group_feed_stage", type_="unique")
+        batch_op.create_unique_constraint(
+            "uq_ration_group_feed",
+            ["weight_group_id", "feed_type_id"],
+        )
 
     op.drop_column("feed_types", "dry_matter_pct")
     op.drop_column("feed_types", "feed_category")

@@ -366,7 +366,10 @@ async def test_error_handler_cors_and_json(client: AsyncClient):
     # Test unhandled server error returning JSON and CORS headers
     resp = await client.get(
         "/api/v1/herd/cows/not-a-valid-uuid",
-        headers={"Origin": "https://giggling-cows.vercel.app"},
+        headers={
+            "Origin": "https://giggling-cows.vercel.app",
+            "Authorization": "Bearer dev-user:admin",
+        },
     )
     # Validation errors return 422 JSON with CORS headers
     assert resp.status_code == 422
@@ -556,8 +559,11 @@ async def test_cow_profile_picture_color_marking_and_sale_record(client: AsyncCl
     stored_objects = {}
     deleted_urls = []
 
-    async def fake_upload(cow_id, data, content_type, ext, previous_url=None):
-        url = f"https://example.supabase.co/storage/v1/object/public/cow-profiles/{cow_id}/123{ext}"
+    async def fake_upload(farm_id, cow_id, data, content_type, ext, previous_url=None):
+        url = (
+            "https://example.supabase.co/storage/v1/object/public/"
+            f"cow-profiles/{farm_id}/{cow_id}/123{ext}"
+        )
         stored_objects[url] = data
         return url
 
@@ -583,12 +589,18 @@ async def test_cow_profile_picture_color_marking_and_sale_record(client: AsyncCl
         headers=auth_headers,
     )
     assert upload_resp.status_code == 200
-    expected_url = f"https://example.supabase.co/storage/v1/object/public/cow-profiles/{cow_id}/123.png"
+    expected_url = (
+        "https://example.supabase.co/storage/v1/object/public/"
+        f"cow-profiles/00000000-0000-0000-0000-000000000001/{cow_id}/123.png"
+    )
     assert upload_resp.json()["profile_picture_url"] == expected_url
     assert stored_objects[expected_url] == tiny_png
 
     # Fetch profile picture via backend proxy endpoint
-    pic_resp = await client.get(f"/api/v1/herd/cows/{cow_id}/profile-picture")
+    pic_resp = await client.get(
+        f"/api/v1/herd/cows/{cow_id}/profile-picture",
+        headers=auth_headers,
+    )
     assert pic_resp.status_code == 200
     assert pic_resp.content == tiny_png
 
@@ -770,7 +782,7 @@ async def test_qa_audit_p0_p1_invariants(client: AsyncClient):
 
 async def test_cow_detail_read_with_legacy_future_weight(client: AsyncClient, db_session: AsyncSession):
     today = date.today()
-    auth_headers = {"X-User-Role": "admin", "X-User-Id": "00000000-0000-0000-0000-000000000001"}
+    auth_headers = {"Authorization": "Bearer dev-user:admin"}
 
     wh_resp = await client.post(
         "/api/v1/herd/warehouses",
@@ -804,6 +816,7 @@ async def test_cow_detail_read_with_legacy_future_weight(client: AsyncClient, db
         weigh_date=today + timedelta(days=5),
         weight_kg=Decimal("450.00"),
         created_by=uuid.UUID("00000000-0000-0000-0000-000000000001"),
+        farm_id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
     )
     db_session.add(future_record)
     await db_session.commit()

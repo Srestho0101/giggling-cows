@@ -34,16 +34,16 @@ def upgrade() -> None:
             """
         )
     )
-    op.create_unique_constraint(
-        "uq_feeding_log_date_shift",
-        "feeding_logs",
-        ["feeding_date", "shift"],
-    )
+    with op.batch_alter_table("feeding_logs") as batch_op:
+        batch_op.create_unique_constraint(
+            "uq_feeding_log_date_shift",
+            ["feeding_date", "shift"],
+        )
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "uq_feeding_log_date_shift",
-        "feeding_logs",
-        type_="unique",
-    )
+    with op.batch_alter_table("feeding_logs") as batch_op:
+        batch_op.drop_constraint(
+            "uq_feeding_log_date_shift",
+            type_="unique",
+        )

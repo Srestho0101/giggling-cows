@@ -3,10 +3,10 @@ from typing import Optional
 from sqlalchemy import String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import AuditMixin, Base
+from app.core.database import AuditMixin, Base, TenantMixin
 
 
-class SimpleCow(Base, AuditMixin):
+class SimpleCow(Base, TenantMixin, AuditMixin):
     """Standalone cow register table intentionally unlinked from all other tables."""
 
     __tablename__ = "simple_cows"

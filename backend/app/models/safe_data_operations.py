@@ -5,10 +5,10 @@ from typing import Optional
 from sqlalchemy import DateTime, String, Text, Uuid, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base
+from app.core.database import Base, TenantMixin
 
 
-class SafeDataOperationEvent(Base):
+class SafeDataOperationEvent(Base, TenantMixin):
     """Append-only history for archive, restore, and void lifecycle changes."""
 
     __tablename__ = "safe_data_operation_events"
@@ -29,7 +29,7 @@ class SafeDataOperationEvent(Base):
     )
 
 
-class FeedingRecordChangeEvent(Base):
+class FeedingRecordChangeEvent(Base, TenantMixin):
     """Append-only field-level history for corrections to feeding records."""
 
     __tablename__ = "feeding_record_change_events"
@@ -42,7 +42,7 @@ class FeedingRecordChangeEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
-class FeedingLogChangeEvent(Base):
+class FeedingLogChangeEvent(Base, TenantMixin):
     """Append-only field-level history for edits to confirmed daily feeding logs."""
 
     __tablename__ = "feeding_log_change_events"
